@@ -88,7 +88,8 @@ public IP (`reverseFqdn` → cloudapp FQDN) for valid FCrDNS.
 - **SASL user**: `relay` (realm = cloudapp FQDN), password in Key Vault `mailRelayPassword`.
   Clients submit as `relay@<cloudapp-fqdn>` over `:587` with AUTH LOGIN/PLAIN + TLS.
 - **Domains** (`MAIL_DOMAINS` in `config.sh`): each gets its own DKIM key/selector
-  (`mail`). Currently **`az.aspl.net`** + **`poker-mates.com`**.
+  (`mail`). Currently **`az.aspl.net`** only — `poker-mates.com` moved to betty.aspl.net
+  (`../PodcastHost`), whose IP is the one its SPF now lists.
 - **DNS per domain** (in each domain's zone): `mail._domainkey.<d>` (DKIM),
   `<d>` SPF `v=spf1 a:axa.az.aspl.net mx ~all`, `_dmarc.<d>` DMARC `p=none`. The module
   writes the exact records to **`/etc/aza/mail-dns.txt`**. `az.aspl.net` records are

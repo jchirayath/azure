@@ -94,7 +94,9 @@ GUAC_USE_LOCAL_MYSQL="${GUAC_USE_LOCAL_MYSQL:-false}"
 # for. The first is primary (myorigin). Each gets its own DKIM key; publish the
 # DKIM/SPF/DMARC records the module writes to /etc/aza/mail-dns.txt in each
 # domain's DNS zone. Defaults to the Azure DNS_ZONE.
-MAIL_DOMAINS="${MAIL_DOMAINS:-az.aspl.net poker-mates.com}"
+# poker-mates.com moved to betty.aspl.net (PodcastHost); its SPF no longer lists
+# this VM, so signing for it here would only produce SPF failures.
+MAIL_DOMAINS="${MAIL_DOMAINS:-az.aspl.net}"
 
 # ---- Splunk Free ------------------------------------------------------------
 # Update to the current release from https://www.splunk.com/en_us/download/splunk-enterprise.html

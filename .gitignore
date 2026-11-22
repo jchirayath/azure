@@ -9,3 +9,11 @@ AxaCreate/install_script.sh
 
 # Playwright MCP browser scratch (screenshots/snapshots)
 .playwright-mcp/
+
+# PodcastHost is its OWN repo, and a PRIVATE one:
+#   github.com/jchirayath/podcasthost
+# It is the betty.aspl.net stack — compose file, Caddy vhosts, ufw/NSG logic,
+# mail domains, DKIM layout. THIS repo is public, so that material must never
+# be committed here. Ignored rather than moved, so the working copy can stay
+# beside the rest of the Azure material.
+PodcastHost/
