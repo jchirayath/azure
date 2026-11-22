@@ -198,6 +198,15 @@ def get_secrets():
         {"service": "Prometheus", "path": "/prometheus/", "user": None, "password": None, "note": "AAD-protected (no password)"},
         {"service": "Web SSH / DB editor", "path": "/shell/", "user": None, "password": None, "note": "AAD-protected (Microsoft login)"},
     ]
+    if AVD_RG:
+        # The local administrator every AVD session host is deployed with (avd_deploy reads
+        # the same secret). Needed for plain RDP clients (Guacamole/RemoteHound, FreeRDP)
+        # that cannot do the Entra web sign-in a passwordless account requires.
+        items.append({"service": "AVD session host — Windows login (local admin)", "path": None,
+                      "url": None, "host": _avd_host() or "(no session host deployed)",
+                      "user": f".\\{AVD_ADMIN_USER}", "password": g(AVD_ADMIN_SECRET),
+                      "note": "Local account on the current session host; the leading .\\ means "
+                              "'this computer'. Full administrator — use for plain RDP only."})
     return {"secrets": items}
 
 
