@@ -111,12 +111,55 @@ az functionapp config appsettings set -g "$PLATFORM_RG" -n "$FUNCTION_APP" --set
   PODCAST_DOMAIN="${PODCAST_DOMAIN:-}" PODCAST_FEED="${PODCAST_FEED:-}" -o none
 
 # Let the portal READ the always-on podcast host and start it after an
-# unplanned stop. Scoped to rg-podcast only; the portal has no destroy path
-# there (see PodcastHost/README.md).
+# unplanned stop — and nothing else. A custom role with exactly the four calls
+# shared.get_podcast()/start_podcast() make, assigned on the VM and its public IP
+# only. NOT Virtual Machine Contributor: that includes runCommand (root on the
+# box), delete and network changes, so a compromised portal would own betty.
 if [[ -n "${PODCAST_RG:-}" ]]; then
-  az role assignment create --assignee-object-id "$FUNC_MI" --assignee-principal-type ServicePrincipal \
-    --role "Virtual Machine Contributor" --scope "/subscriptions/$SUB_ID/resourceGroups/$PODCAST_RG" \
-    -o none 2>/dev/null || true
+  POD_ROLE="Podcast Host Status and Start"
+  POD_RG_ID="/subscriptions/$SUB_ID/resourceGroups/$PODCAST_RG"
+  POD_ROLE_JSON="$(mktemp)"
+  cat > "$POD_ROLE_JSON" <<JSON
+{
+  "Name": "$POD_ROLE",
+  "Description": "Read status of and start the podcast host VM (OnDemandPortal). No stop, delete, run-command or network write.",
+  "Actions": [
+    "Microsoft.Compute/virtualMachines/read",
+    "Microsoft.Compute/virtualMachines/instanceView/read",
+    "Microsoft.Compute/virtualMachines/start/action",
+    "Microsoft.Network/publicIPAddresses/read"
+  ],
+  "NotActions": [],
+  "AssignableScopes": ["$POD_RG_ID"]
+}
+JSON
+  if [[ -z "$(az role definition list --custom-role-only true --name "$POD_ROLE" --query '[0].id' -o tsv)" ]]; then
+    az role definition create --role-definition "@$POD_ROLE_JSON" -o none
+  else
+    az role definition update --role-definition "@$POD_ROLE_JSON" -o none
+  fi
+  rm -f "$POD_ROLE_JSON"
+  for scope in "$POD_RG_ID/providers/Microsoft.Compute/virtualMachines/$PODCAST_VM" \
+               "$POD_RG_ID/providers/Microsoft.Network/publicIPAddresses/$PODCAST_VM-ip"; do
+    # A new role definition can take a few minutes to become assignable: retry.
+    for try in $(seq 1 18); do
+      az role assignment create --assignee-object-id "$FUNC_MI" --assignee-principal-type ServicePrincipal \
+        --role "$POD_ROLE" --scope "$scope" -o none 2>/dev/null && break
+      [[ $try -eq 18 ]] && { echo "could not assign $POD_ROLE on $scope" >&2; exit 1; }
+      sleep 10
+    done
+  done
+  # Remove the broad grant earlier versions of this script made.
+  OLD_IDS="$(az role assignment list --assignee "$FUNC_MI" --scope "$POD_RG_ID" \
+    --query "[?roleDefinitionName=='Virtual Machine Contributor' && scope=='$POD_RG_ID'].id" -o tsv)"
+  # rg-podcast carries the CanNotDelete lock `permanent-server` (see PodcastHost
+  # INVENTORY.md), which also blocks deleting role assignments under it. Removing the
+  # old grant needs that lock lifted briefly — a deliberate act, so only report here.
+  if [[ -n "$OLD_IDS" ]] && ! az role assignment delete --ids $OLD_IDS -o none 2>/dev/null; then
+    echo "WARNING: the old Virtual Machine Contributor grant on $PODCAST_RG is still there" \
+         "(blocked by its CanNotDelete lock). Lift the lock, run:" \
+         "az role assignment delete --ids $OLD_IDS ; then re-create the lock." >&2
+  fi
 fi
 
 # Let the portal start/stop the AVD session host + read sessions for idle auto-stop.

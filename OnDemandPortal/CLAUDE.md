@@ -50,7 +50,10 @@ PODCAST HOST (always-on, read-only card) — see ../PodcastHost:
        or destroy: it serves a public RSS feed, and a dark feed loses directory
        standing. Nothing in run_schedule()/run_avd_idle() touches PODCAST_RG —
        they act on RG (rg-axa) and AVD_RG only, so it cannot be auto-stopped.
-       identity: Virtual Machine Contributor on rg-podcast.
+       identity: custom role "Podcast Host Status and Start" (VM read +
+       instanceView read + start, public IP read) on the `podcast` VM and
+       `podcast-ip` only. Never Virtual Machine Contributor: it includes
+       runCommand (root on betty), delete and network writes.
 
 Lifecycle states surfaced to the UI: down | deploying | running | deallocated |
 deallocating | starting. Buttons enable per state (deploy when down, start when
