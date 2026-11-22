@@ -235,6 +235,22 @@ def avd(req: func.HttpRequest) -> func.HttpResponse:
         return _json({"error": str(e)}, 500)
 
 
+@app.route(route="api/podcast", methods=["GET", "POST"])
+def podcast(req: func.HttpRequest) -> func.HttpResponse:
+    """Status of the always-on Castopod host. POST action=start is recovery only
+    — there is deliberately no stop/destroy for a public-facing feed."""
+    try:
+        if req.method == "GET":
+            return _json(shared.get_podcast())
+        action = (req.params.get("action") or _body(req).get("action") or "").lower()
+        if action == "start":
+            return _json(shared.start_podcast())
+        return _json({"error": f"unknown action {action}"}, 400)
+    except Exception as e:  # noqa: BLE001
+        logging.exception("podcast failed")
+        return _json({"error": str(e)}, 500)
+
+
 @app.route(route="api/ports", methods=["GET", "POST"])
 def ports(req: func.HttpRequest) -> func.HttpResponse:
     try:

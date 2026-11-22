@@ -106,7 +106,18 @@ az functionapp config appsettings set -g "$PLATFORM_RG" -n "$FUNCTION_APP" --set
   AVD_RG="${AVD_RG:-}" AVD_HOSTPOOL="${AVD_HOSTPOOL:-}" AVD_WORKSPACE="${AVD_WORKSPACE:-}" \
   AVD_VM_PREFIX="${AVD_VM_PREFIX:-avdh}" AVD_VM_SIZE="${AVD_VM_SIZE:-Standard_D4ds_v4}" \
   AVD_ADMIN_USER="${AVD_ADMIN_USER:-avdadmin}" AVD_ADMIN_SECRET="${AVD_ADMIN_SECRET:-avdAdminPassword}" \
-  AVD_IDLE_MINUTES="${AVD_IDLE_MINUTES:-30}" -o none
+  AVD_IDLE_MINUTES="${AVD_IDLE_MINUTES:-30}" \
+  PODCAST_RG="${PODCAST_RG:-}" PODCAST_VM="${PODCAST_VM:-podcast}" \
+  PODCAST_DOMAIN="${PODCAST_DOMAIN:-}" PODCAST_FEED="${PODCAST_FEED:-}" -o none
+
+# Let the portal READ the always-on podcast host and start it after an
+# unplanned stop. Scoped to rg-podcast only; the portal has no destroy path
+# there (see PodcastHost/README.md).
+if [[ -n "${PODCAST_RG:-}" ]]; then
+  az role assignment create --assignee-object-id "$FUNC_MI" --assignee-principal-type ServicePrincipal \
+    --role "Virtual Machine Contributor" --scope "/subscriptions/$SUB_ID/resourceGroups/$PODCAST_RG" \
+    -o none 2>/dev/null || true
+fi
 
 # Let the portal start/stop the AVD session host + read sessions for idle auto-stop.
 if [[ -n "${AVD_RG:-}" ]]; then

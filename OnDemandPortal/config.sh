@@ -47,6 +47,19 @@ PORTAL_REGION="${PORTAL_REGION:-westus2}"             # SWA free tier regions ar
 # / alerts are created — just MTD vs this number + remaining headroom).
 MONTHLY_BUDGET_USD="${MONTHLY_BUDGET_USD:-150}"
 
+# ---- Podcast host (ALWAYS-ON stack — see ../PodcastHost) ---------------------
+# A separate small VM in its own RG running Castopod. The portal shows its
+# status and can start it after an unplanned stop; it deliberately cannot stop
+# or destroy it, and no schedule/idle automation here touches PODCAST_RG.
+# Leave PODCAST_RG empty to hide the card entirely.
+PODCAST_RG="${PODCAST_RG:-rg-podcast}"
+PODCAST_VM="${PODCAST_VM:-podcast}"
+PODCAST_DOMAIN="${PODCAST_DOMAIN:-podcast.aspl.net}"
+# Full RSS feed URL, known only after the show is created in Castopod
+# (https://podcast.aspl.net/@<show>/feed.xml). Optional; the card links to the
+# site until it is set.
+PODCAST_FEED="${PODCAST_FEED:-}"
+
 # ---- Azure Virtual Desktop (on-demand stack — see ../CreateAvdAzure) ----------
 # Portal MI gets Virtual Machine Contributor + Desktop Virtualization Reader on AVD_RG
 # (granted in provision). The session host is discovered by AVD_VM_PREFIX (unique name

@@ -180,7 +180,7 @@ def get_secrets():
         {"service": "Webmin", "path": "/webmin/", "user": "root", "password": g("webminPassword")},
         {"service": "Mail relay (SMTP submission)", "path": "/", "user": "relay@axa.westus3.cloudapp.azure.com",
          "password": g("mailRelayPassword"), "host": "axa.westus3.cloudapp.azure.com:587",
-         "note": "STARTTLS + AUTH LOGIN. Send as your relay domains (az.aspl.net, poker-mates.com)."},
+         "note": "STARTTLS + AUTH LOGIN. Send as your relay domain (az.aspl.net). poker-mates.com relays through betty.aspl.net."},
         {"service": "Netdata (real-time metrics)", "path": "/netdata/", "user": None, "password": None,
          "note": "Azure AD-gated — no native login."},
         {"service": "ntopng (traffic analyzer)", "path": "/ntopng/", "user": "admin", "password": None,
@@ -387,6 +387,61 @@ def avd_destroy():
         except Exception as e:  # noqa: BLE001
             results[key] = f"skip ({type(e).__name__})"
     return {"state": "down", "deleted": results}
+
+
+# ---- Podcast host (always-on; see ../../PodcastHost) -------------------------
+# A separate small VM in its own RG that hosts Castopod at podcast.aspl.net.
+# It is deliberately OUTSIDE everything else in this file: run_schedule() and
+# run_avd_idle() act on RG and AVD_RG only, so no automation here can ever stop
+# it. A podcast feed that goes dark loses directory standing quietly and takes
+# weeks to recover, so "always on" is a correctness requirement, not a setting.
+PODCAST_RG = os.environ.get("PODCAST_RG", "")
+PODCAST_VM = os.environ.get("PODCAST_VM", "podcast")
+PODCAST_DOMAIN = os.environ.get("PODCAST_DOMAIN", "")
+PODCAST_FEED = os.environ.get("PODCAST_FEED", "")
+
+
+def get_podcast():
+    """Read-only status of the always-on podcast host."""
+    if not PODCAST_RG:
+        return {"configured": False}
+    out = {
+        "configured": True,
+        "vm": PODCAST_VM,
+        "rg": PODCAST_RG,
+        "domain": PODCAST_DOMAIN,
+        "feed": PODCAST_FEED,
+        "alwaysOn": True,
+    }
+    try:
+        iv = _compute().virtual_machines.instance_view(PODCAST_RG, PODCAST_VM)
+        power = next((s.code.replace("PowerState/", "")
+                      for s in (iv.statuses or []) if s.code and s.code.startswith("PowerState/")),
+                     "unknown")
+        out["state"] = "running" if power == "running" else power
+    except Exception:  # noqa: BLE001
+        # Not deployed yet, or the identity lacks Reader on rg-podcast.
+        out["state"] = "down"
+        return out
+    try:
+        out["ip"] = _network().public_ip_addresses.get(
+            PODCAST_RG, f"{PODCAST_VM}-ip").ip_address
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+def start_podcast():
+    """Bring the podcast host back up after an unplanned stop.
+
+    There is intentionally no stop/destroy counterpart: this serves a public
+    feed, and a one-click way to take it offline from a dashboard is a mistake
+    waiting to happen. Stopping it is a deliberate act via the Azure CLI.
+    """
+    if not PODCAST_RG:
+        return {"error": "podcast host not configured"}
+    _compute().virtual_machines.begin_start(PODCAST_RG, PODCAST_VM)
+    return {"state": "starting", "message": "Podcast host starting (~1-2 min)."}
 
 
 def start_vm():

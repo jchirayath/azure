@@ -43,6 +43,15 @@ OPERATIONS PAGE (/ops) — control-plane features that work even when the VM is 
   GET/POST /api/dns   → list / upsert / delete (action=delete) A·CNAME·TXT·MX in az.aspl.net
   Schedule/tz needs tzdata in requirements (zoneinfo on the Linux host).
 
+PODCAST HOST (always-on, read-only card) — see ../PodcastHost:
+  GET  /api/podcast          → shared.get_podcast() (power state + IP of the
+       `podcast` VM in rg-podcast, which runs Castopod at podcast.aspl.net)
+  POST /api/podcast?action=start → recovery only. There is deliberately NO stop
+       or destroy: it serves a public RSS feed, and a dark feed loses directory
+       standing. Nothing in run_schedule()/run_avd_idle() touches PODCAST_RG —
+       they act on RG (rg-axa) and AVD_RG only, so it cannot be auto-stopped.
+       identity: Virtual Machine Contributor on rg-podcast.
+
 Lifecycle states surfaced to the UI: down | deploying | running | deallocated |
 deallocating | starting. Buttons enable per state (deploy when down, start when
 deallocated, stop when running, destroy unless down).

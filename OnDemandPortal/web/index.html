@@ -83,6 +83,21 @@
   </div>
   <div class="muted">Deploy builds the Win11 multi-session host (~8–12 min). Start before connecting; <b>auto-stops after 30 min with no active sessions</b>; Destroy removes the host (control plane kept). You must be assigned to the AVD app group to see the desktop.</div>
 
+  <h2>🎙️ Podcast host <span style="font-weight:400;text-transform:none;letter-spacing:0;opacity:.7">(Castopod — always on)</span></h2>
+  <div class="vm" id="podCard">
+    <div class="left">
+      <div class="state"><span class="dot" id="podDot"></span><span id="podState">checking…</span></div>
+      <div class="sub" style="margin-top:8px; line-height:1.7">
+        Standard_B2s · westus3 · <code>rg-podcast</code> · <span id="podIp">—</span><br>
+        <b>Feed</b> <span id="podFeedLine">—</span><br>
+        Audio is served from <code>media.aspl.net</code> (Cloudflare R2), never from this VM.
+      </div>
+    </div>
+    <button class="start" id="podStart" disabled>Start</button>
+    <a class="btn manage" id="podOpen" href="#" target="_blank" rel="noopener">Open →</a>
+  </div>
+  <div class="muted"><b>This host is never auto-stopped</b> — the schedule and idle agents act only on <code>rg-axa</code> and <code>rg-avd</code>. Start is for recovery after an unplanned stop; there is no Stop or Destroy here on purpose, because a dark feed loses directory standing. Runbook and portability notes live in <code>PodcastHost/</code>.</div>
+
   <h2>📧 Mail relay <span style="font-weight:400;text-transform:none;letter-spacing:0;opacity:.7">(authenticated SMTP submission)</span></h2>
   <div class="vm">
     <div class="left">
@@ -90,7 +105,8 @@
       <div class="sub" style="margin-top:8px; line-height:1.7">
         <b>Server</b> <code>axa.westus3.cloudapp.azure.com</code> · <b>Port</b> <code>587</code> · STARTTLS · AUTH LOGIN<br>
         <b>User</b> <code>relay@axa.westus3.cloudapp.azure.com</code> · password on <a href="/credentials">🔑 Credentials</a><br>
-        <b>Sends &amp; DKIM-signs for</b> <code>az.aspl.net</code>, <code>poker-mates.com</code> · not an open relay
+        <b>Sends &amp; DKIM-signs for</b> <code>az.aspl.net</code> · not an open relay<br>
+        <code>poker-mates.com</code> mail now relays through <code>betty.aspl.net</code> — its SPF no longer lists this VM
       </div>
     </div>
   </div>
@@ -236,11 +252,49 @@
         ["radar.qrator.net","https://radar.qrator.net/","Global routing radar"],
         ["bgp.tools","https://www.bgp.tools/","Modern BGP explorer"],
       ]},
-      "Recon / OSINT ★": { desc: "Discover hosts, certificates, and threat intel.", items: [
+      "Recon / OSINT ★": { desc: "Free host, infrastructure, and threat-intel lookups.", items: [
         ["shodan.io ★","https://www.shodan.io/","Internet device search"],
         ["censys.io ★","https://search.censys.io/","Host / cert search"],
         ["urlscan.io ★","https://urlscan.io/","Scan / analyze URLs"],
         ["VirusTotal ★","https://www.virustotal.com/","File / URL reputation"],
+        ["viewdns.info ★","https://viewdns.info/","40+ free DNS / IP recon tools"],
+        ["Netcraft site report ★","https://sitereport.netcraft.com/","Site tech & hosting history"],
+        ["Wayback Machine ★","https://web.archive.org/","Historical page snapshots"],
+        ["GreyNoise viz ★","https://viz.greynoise.io/","Is this IP scanning the net?"],
+        ["AbuseIPDB ★","https://www.abuseipdb.com/","Community IP abuse reports"],
+        ["AlienVault OTX ★","https://otx.alienvault.com/","Open threat-intel pulses"],
+        ["URLhaus (abuse.ch) ★","https://urlhaus.abuse.ch/","Malware URL database"],
+        ["Pulsedive ★","https://pulsedive.com/","Free IOC / threat lookups"],
+        ["LeakIX ★","https://leakix.net/","Index of exposed services"],
+        ["Google Hacking DB ★","https://www.exploit-db.com/google-hacking-database","Dork library (GHDB)"],
+        ["grep.app ★","https://grep.app/","Search public code at scale"],
+      ]},
+      "IP & threat forensics ★": { desc: "Free reputation, proxy-detection, and passive-DNS pivots for an IP.", items: [
+        ["Talos reputation ★","https://talosintelligence.com/reputation_center","Sender rep + DNSBL rollup"],
+        ["check.spamhaus.org ★","https://check.spamhaus.org/","SBL / XBL / PBL / DBL lookup"],
+        ["Shodan InternetDB ★","https://internetdb.shodan.io/docs","Ports & CVEs per IP, no API key"],
+        ["Scamalytics ★","https://scamalytics.com/ip","Fraud score, VPN / Tor detection"],
+        ["Spur context ★","https://spur.us/context","Residential-proxy attribution"],
+        ["Validin ★","https://app.validin.com/","7 years of passive DNS history"],
+        ["Robtex ★","https://www.robtex.com/","Reverse IP / shared-host neighbours"],
+        ["ThreatFox ★","https://threatfox.abuse.ch/","IOC search (abuse.ch)"],
+      ]},
+      "OSINT toolkits & people search ★": { desc: "Free directories, username, image, and exposure lookups.", items: [
+        ["OSINT Framework ★","https://osintframework.com/","Curated tool tree by target"],
+        ["Bellingcat toolkit ★","https://bellingcat.gitbook.io/toolkit","Investigator's tool list"],
+        ["WhatsMyName ★","https://whatsmyname.app/","Username across 600+ sites"],
+        ["Hudson Rock free tools ★","https://www.hudsonrock.com/free-tools","Infostealer exposure check"],
+        ["Intelligence X ★","https://intelx.io/","Leak / darknet search (free tier)"],
+        ["TinEye ★","https://tineye.com/","Reverse image search"],
+        ["Namechk ★","https://namechk.com/","Username across ~90 sites"],
+        ["IDCrawl ★","https://www.idcrawl.com/","People / username aggregator"],
+        ["Gravatar ★","https://gravatar.com/","Profile by email hash"],
+        ["Epieos ★","https://epieos.com/","Email / phone pivot (thin free tier)"],
+      ]},
+      "AI security agents ★": { desc: "Install-and-run, not click-and-use: self-hosted agents that need Docker and an LLM API key.", items: [
+        ["Strix ★","https://github.com/usestrix/strix","Autonomous pentest agents, Apache-2.0"],
+        ["PentestGPT ★","https://github.com/GreyDGL/PentestGPT","LLM co-pilot for human testers"],
+        ["VulnHunter ★","https://github.com/capitalone/VulnHunter","Agentic source-code analysis"],
       ]},
     };
 
@@ -364,6 +418,35 @@
     $("avdStop").onclick    = () => avdAct("stop", "Stop");
     $("avdDestroy").onclick = () => avdAct("destroy", "Destroy");
     avdRefresh(); setInterval(avdRefresh, 20000);
+
+    // ---- Podcast host (read-only, plus recovery start) ----------------------
+    async function podRefresh() {
+      try {
+        const r = await fetch("/api/podcast", { headers: { accept: "application/json" } });
+        const s = await r.json();
+        if (!s.configured) { $("podCard").style.display = "none"; return; }
+        const st = s.state || "unknown";
+        $("podDot").className = "dot " + st;
+        $("podState").textContent = st === "running" ? "running (always on)" : st;
+        $("podIp").textContent = s.ip || "—";
+        const url = s.domain ? "https://" + s.domain : null;
+        $("podFeedLine").innerHTML = s.feed
+          ? '<a href="' + s.feed + '" target="_blank" rel="noopener">' + s.feed + " ↗</a>"
+          : (url ? '<a href="' + url + '" target="_blank" rel="noopener">' + url + " ↗</a>" : "—");
+        $("podOpen").href = url || "#";
+        $("podOpen").style.display = url ? "" : "none";
+        // Only offer Start when it is actually down — never a way to stop it.
+        $("podStart").disabled = (st === "running" || st === "starting");
+        $("podStart").style.display = (st === "running") ? "none" : "";
+      } catch {}
+    }
+    $("podStart").onclick = async () => {
+      if (!confirm("Start the podcast host?")) return;
+      $("podStart").disabled = true;
+      try { await fetch("/api/podcast?action=start", { method: "POST", headers: { accept: "application/json" } }); } catch {}
+      setTimeout(podRefresh, 3000);
+    };
+    podRefresh(); setInterval(podRefresh, 30000);
   </script>
 </body>
 </html>
