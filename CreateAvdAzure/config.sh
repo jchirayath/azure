@@ -49,5 +49,5 @@ KEY_VAULT_NAME="${KEY_VAULT_NAME:-kv-avd-462731}"
 ADMIN_SECRET_NAME="${ADMIN_SECRET_NAME:-avdAdminPassword}"
 
 # ---- AVD agent (stable "latest" download links used for registration) -------
-AVD_AGENT_URL="${AVD_AGENT_URL:-https://query.prod.cms.rt.microsoft.com/cms/api/am/binary/RWrmXv}"
-AVD_BOOTLOADER_URL="${AVD_BOOTLOADER_URL:-https://query.prod.cms.rt.microsoft.com/cms/api/am/binary/RWrxrH}"
+AVD_AGENT_URL="${AVD_AGENT_URL:-https://go.microsoft.com/fwlink/?linkid=2310011}"
+AVD_BOOTLOADER_URL="${AVD_BOOTLOADER_URL:-https://go.microsoft.com/fwlink/?linkid=2311028}"

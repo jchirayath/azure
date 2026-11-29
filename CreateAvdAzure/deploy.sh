@@ -120,7 +120,7 @@ Start-Process msiexec.exe -Wait -ArgumentList \"/i \`\"\$d\\boot.msi\`\" /quiet 
 Start-Sleep 8; Restart-Service RDAgentBootLoader -ErrorAction SilentlyContinue;
 (Get-Service RDAgentBootLoader,RdAgent | Select-Object Name,Status | Format-Table -Auto | Out-String)"
 az vm run-command invoke -g "$AVD_RG" -n "$SH_NAME" --command-id RunPowerShellScript \
-  --scripts "$PS" --query "value[0].message" -o tsv 2>/dev/null | head -8
+  --scripts "$PS" --query "value[].message" -o tsv 2>&1 | grep -v -i registrationtoken | head -12
 
 # ---- 11. Wait for the session host to report Available -----------------------
 log "Waiting for the session host to register (Available)..."

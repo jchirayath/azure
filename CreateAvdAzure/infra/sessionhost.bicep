@@ -21,8 +21,8 @@ param osDiskType string = 'StandardSSD_LRS'
 // post-deploy run-command needed. (deploy.sh leaves this empty and uses run-command.)
 @secure()
 param registrationToken string = ''
-param agentUrl string = 'https://query.prod.cms.rt.microsoft.com/cms/api/am/binary/RWrmXv'
-param bootloaderUrl string = 'https://query.prod.cms.rt.microsoft.com/cms/api/am/binary/RWrxrH'
+param agentUrl string = 'https://go.microsoft.com/fwlink/?linkid=2310011'
+param bootloaderUrl string = 'https://go.microsoft.com/fwlink/?linkid=2311028'
 
 var avdInstallCmd = 'powershell -ExecutionPolicy Unrestricted -NoProfile -Command "New-Item -ItemType Directory -Force -Path C:\\AVDAgent | Out-Null; Invoke-WebRequest -Uri \'${agentUrl}\' -OutFile C:\\AVDAgent\\agent.msi -UseBasicParsing; Invoke-WebRequest -Uri \'${bootloaderUrl}\' -OutFile C:\\AVDAgent\\boot.msi -UseBasicParsing; Start-Process msiexec.exe -Wait -ArgumentList \'/i C:\\AVDAgent\\agent.msi /quiet /norestart REGISTRATIONTOKEN=${registrationToken}\'; Start-Process msiexec.exe -Wait -ArgumentList \'/i C:\\AVDAgent\\boot.msi /quiet /norestart\'; Start-Sleep 8; Restart-Service RDAgentBootLoader -ErrorAction SilentlyContinue"'
 

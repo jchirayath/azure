@@ -54,11 +54,11 @@
     },
     "agentUrl": {
       "type": "string",
-      "defaultValue": "https://query.prod.cms.rt.microsoft.com/cms/api/am/binary/RWrmXv"
+      "defaultValue": "https://go.microsoft.com/fwlink/?linkid=2310011"
     },
     "bootloaderUrl": {
       "type": "string",
-      "defaultValue": "https://query.prod.cms.rt.microsoft.com/cms/api/am/binary/RWrxrH"
+      "defaultValue": "https://go.microsoft.com/fwlink/?linkid=2311028"
     }
   },
   "variables": {

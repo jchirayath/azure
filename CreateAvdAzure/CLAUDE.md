@@ -57,8 +57,10 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
 - **`az network vnet subnet show` uses `--vnet-name`, not `-v`** (empty subnet id → bicep
   `LinkedInvalidPropertyId`).
 - **Win11 needs TrustedLaunch** (secureBoot + vTPM) — set in the bicep `securityProfile`.
-- **AVD agent download links** (`config.sh`): the cms `RWrmXv` (Agent) / `RWrxrH`
-  (BootLoader) are the stable "latest" URLs — avoids the versioned DSC artifact zip.
+- **AVD agent download links** (`config.sh`, the bicep, both compiled JSONs): Microsoft's
+  fwlinks `linkid=2310011` (Agent) and `linkid=2311028` (BootLoader) — the "latest" installers,
+  no versioned DSC artifact zip. The old cms `RWrxrH` (BootLoader) went 404 by 2026-11-29 and
+  a host then never registers (the run-command fails at the download; deploy.sh hides it).
 - **Bicep CustomScript quoting**: single quotes are `\'`, backslashes `\\` (bicep escapes).
 - **AVD metadata region** must support AVD (host pool/app group/workspace) — `westus3` works.
 - **Portal MI can't assign RBAC** (only Contributor) → user login role is granted at RG scope
