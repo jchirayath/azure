@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.43.8.12551",
-      "templateHash": "11362435683868370989"
+      "templateHash": "1498299614307809342"
     }
   },
   "parameters": {
@@ -37,7 +37,16 @@
     },
     "imageSku": {
       "type": "string",
-      "defaultValue": "win11-23h2-avd"
+      "defaultValue": "win11-24h2-avd"
+    },
+    "osDiskType": {
+      "type": "string",
+      "defaultValue": "StandardSSD_LRS",
+      "allowedValues": [
+        "Standard_LRS",
+        "StandardSSD_LRS",
+        "Premium_LRS"
+      ]
     },
     "registrationToken": {
       "type": "securestring",
@@ -103,7 +112,7 @@
             "name": "[format('{0}-osdisk', parameters('shName'))]",
             "createOption": "FromImage",
             "managedDisk": {
-              "storageAccountType": "Premium_LRS"
+              "storageAccountType": "[parameters('osDiskType')]"
             }
           }
         },

@@ -10,7 +10,12 @@ param adminPassword string
 param subnetId string
 param imagePublisher string = 'microsoftwindowsdesktop'
 param imageOffer string = 'windows-11'
-param imageSku string = 'win11-23h2-avd'
+// 24H2: Windows 11 Enterprise 23H2 left servicing in Nov 2026. The AVD image is ~127 GB,
+// so the OS disk cannot be smaller than the image.
+param imageSku string = 'win11-24h2-avd'
+// Live hosts run Standard SSD (cheaper while deallocated); Premium_LRS for performance.
+@allowed([ 'Standard_LRS', 'StandardSSD_LRS', 'Premium_LRS' ])
+param osDiskType string = 'StandardSSD_LRS'
 // When a registration token is supplied (portal deploy), a CustomScript installs +
 // registers the AVD agent during provisioning — so the host self-registers, no
 // post-deploy run-command needed. (deploy.sh leaves this empty and uses run-command.)
@@ -58,7 +63,7 @@ resource vm 'Microsoft.Compute/virtualMachines@2023-09-01' = {
       osDisk: {
         name: '${shName}-osdisk'
         createOption: 'FromImage'
-        managedDisk: { storageAccountType: 'Premium_LRS' }
+        managedDisk: { storageAccountType: osDiskType }
       }
     }
     networkProfile: { networkInterfaces: [ { id: nic.id } ] }

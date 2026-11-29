@@ -32,7 +32,7 @@ SH_PREFIX="${SH_PREFIX:-avdh}"
 SH_NAME="${SH_NAME:-${SH_PREFIX}$(openssl rand -hex 3)}"
 VM_SIZE="${VM_SIZE:-Standard_D4ds_v4}"
 # Win11 multi-session, AVD-optimized (gallery image URN).
-VM_IMAGE="${VM_IMAGE:-microsoftwindowsdesktop:windows-11:win11-23h2-avd:latest}"
+VM_IMAGE="${VM_IMAGE:-microsoftwindowsdesktop:windows-11:win11-24h2-avd:latest}"
 VM_ADMIN_USER="${VM_ADMIN_USER:-avdadmin}"   # local admin (required even for AAD-join); password vaulted
 VM_DISK_SIZE="${VM_DISK_SIZE:-128}"
 
