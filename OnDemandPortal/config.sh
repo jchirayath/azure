@@ -53,8 +53,10 @@ PORTAL_CUSTOM_DOMAINS="${PORTAL_CUSTOM_DOMAINS:-portal.az.aspl.net portal.aspl.n
 
 # Who may sign in. The Entra app's service principal has "Assignment required"
 # ON, so only users/groups assigned to the app get past Easy Auth (a tenant
-# account alone is not enough). Space-separated UPNs or group display names,
-# assigned idempotently. Keep the list OUT of this public repo: set it in
+# account alone is not enough). PORTAL_USERS: space-separated UPNs (unique).
+# PORTAL_GROUPS: space-separated group OBJECT IDs of security groups — display
+# names are refused (not unique in Entra; a look-alike group could get access),
+# as are Microsoft 365 groups. Assigned idempotently. Keep the list OUT of this public repo: set it in
 # OnDemandPortal/.env (gitignored) or the environment. Empty = leave the
 # current assignments alone.
 PORTAL_USERS="${PORTAL_USERS:-}"

@@ -213,9 +213,17 @@ for u in ${PORTAL_USERS:-}; do
   oid="$(az ad user show --id "$u" --query id -o tsv 2>/dev/null)" || { echo "WARNING: no such user $u" >&2; continue; }
   assign_portal "$oid" "$u"
 done
+# Groups by OBJECT ID only: display names are not unique in Entra, so resolving a
+# name could grant portal access to a look-alike group someone else created.
+GUID_RE='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
 for g in ${PORTAL_GROUPS:-}; do
-  oid="$(az ad group show --group "$g" --query id -o tsv 2>/dev/null)" || { echo "WARNING: no such group $g" >&2; continue; }
-  assign_portal "$oid" "group $g"
+  [[ "$g" =~ $GUID_RE ]] || die "PORTAL_GROUPS entry '$g' is not a group object ID (names are not accepted)."
+  info="$(az ad group show --group "$g" --query '[securityEnabled, length(groupTypes[?@==`Unified`]), displayName]' -o tsv 2>/dev/null)" \
+    || die "PORTAL_GROUPS: no group with object ID $g."
+  read -r sec unified gname <<< "$(echo $info)"
+  [[ "$sec" == "true" && "$unified" == "0" ]] \
+    || die "PORTAL_GROUPS: $g ($gname) must be a security group, not a Microsoft 365 group."
+  assign_portal "$g" "group $gname ($g)"
 done
 SECRET="$(az ad app credential reset --id "$APP_ID" --display-name easyauth --query password -o tsv)"
 # Microsoft Graph User.Read (delegated) — user-consentable, avoids AADSTS650056.
