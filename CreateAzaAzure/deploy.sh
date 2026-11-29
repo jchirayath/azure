@@ -74,11 +74,22 @@ IDENTITY_PRINCIPAL="$(az identity show -g "$VM_RESOURCE_GROUP" -n "$IDENTITY_NAM
 KV_SCOPE="$RG_SCOPE/providers/Microsoft.KeyVault/vaults/$KEY_VAULT_NAME"
 if ! az keyvault show -n "$KEY_VAULT_NAME" >/dev/null 2>&1; then
   # A same-named vault may linger in soft-deleted state (90-day retention) from a
-  # prior teardown — purge it first, otherwise create fails with ConflictError.
+  # prior teardown. RECOVER it by default: it holds values that exist nowhere else
+  # (the external Guacamole DB login, the VM-tools AAD client secret, the AVD
+  # local-admin password used by ../CreateAvdAzure and the portal). Purging is
+  # irreversible, so it is opt-in: KV_PURGE_DELETED=true ./deploy.sh
   if az keyvault list-deleted --query "[?name=='$KEY_VAULT_NAME']" -o tsv 2>/dev/null | grep -q .; then
-    log "Purging soft-deleted Key Vault $KEY_VAULT_NAME before recreating..."
-    az keyvault purge --name "$KEY_VAULT_NAME" 2>/dev/null || warn "KV purge failed (need 'Key Vault Purge' rights?)."
+    if [[ "${KV_PURGE_DELETED:-false}" == "true" ]]; then
+      log "Purging soft-deleted Key Vault $KEY_VAULT_NAME before recreating (KV_PURGE_DELETED=true)..."
+      az keyvault purge --name "$KEY_VAULT_NAME" 2>/dev/null || warn "KV purge failed (need 'Key Vault Purge' rights?)."
+    else
+      log "Recovering soft-deleted Key Vault $KEY_VAULT_NAME (keeps its secrets)..."
+      az keyvault recover --name "$KEY_VAULT_NAME" -o none \
+        || die "KV recover failed. Recover it by hand, or rerun with KV_PURGE_DELETED=true to discard its secrets."
+    fi
   fi
+fi
+if ! az keyvault show -n "$KEY_VAULT_NAME" >/dev/null 2>&1; then
   log "Creating Key Vault $KEY_VAULT_NAME (RBAC)..."
   az keyvault create -n "$KEY_VAULT_NAME" -g "$VM_RESOURCE_GROUP" -l "$VM_REGION" \
     --enable-rbac-authorization true -o none
@@ -136,6 +147,7 @@ seed_secret grafanaAdminPassword "${GRAFANA_ADMIN_PASSWORD:-}" # grafana admin (
 seed_secret webminPassword       "${WEBMIN_PASSWORD:-}"        # webmin root login
 seed_secret splunkAdminPassword  "${SPLUNK_ADMIN_PASSWORD:-}"
 seed_secret mailRelayPassword    "${MAIL_RELAY_PASSWORD:-}"    # SASL user for the submission relay (587)
+seed_secret uptimeKumaPassword   "${UPTIME_KUMA_PASSWORD:-}"   # Uptime Kuma admin (set on first visit; shown on the portal Credentials page)
 # External Guacamole DB (only used when GUAC_USE_LOCAL_MYSQL=false).
 [[ -n "${GUAC_SQL_HOST:-}" ]] && seed_secret guacamoleHost     "$GUAC_SQL_HOST"
 [[ -n "${GUAC_SQL_USER:-}" ]] && seed_secret guacamoleUser     "$GUAC_SQL_USER"
