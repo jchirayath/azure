@@ -129,6 +129,8 @@ BACKUP_SOURCES=(
   "/root"        # root home + scripts
   "/usr/local/bin"
   "/etc/aza"     # any aza-specific config the modules drop here
+  "/etc/opendkim/keys"  # DKIM private keys (module 40). Exist ONLY on the VM disk — a fresh
+                        # build generates new ones and the mail._domainkey TXT must be republished.
 )
 BACKUP_EXCLUDES=(
   "*.log" "*.log.*" "log/" "logs/" "*.gz" "*.tmp"
