@@ -42,8 +42,10 @@ VM_DISK_SIZE="${VM_DISK_SIZE:-128}"
 ASSIGN_PRINCIPAL="${ASSIGN_PRINCIPAL:-jacobc@aspl.net}"
 ASSIGN_PRINCIPAL_TYPE="${ASSIGN_PRINCIPAL_TYPE:-User}"   # User or Group
 
-# ---- Key Vault (reuse the AXA vault for the local-admin password) -----------
-KEY_VAULT_NAME="${KEY_VAULT_NAME:-kv-axa-westus3}"
+# ---- Key Vault: AVD's own, in rg-avd (dies with it; deploy.sh recreates or
+# recovers it and regenerates the password if missing). Was kv-axa-westus3
+# until 2026-11-29 — see ../platform/README.md "Key Vault layout".
+KEY_VAULT_NAME="${KEY_VAULT_NAME:-kv-avd-462731}"
 ADMIN_SECRET_NAME="${ADMIN_SECRET_NAME:-avdAdminPassword}"
 
 # ---- AVD agent (stable "latest" download links used for registration) -------

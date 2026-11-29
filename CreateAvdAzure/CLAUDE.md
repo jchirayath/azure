@@ -70,9 +70,11 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
   image (~127 GB); `config.sh` `VM_DISK_SIZE` is not passed to the template.
 
 ## Dependencies outside rg-avd (check before any rebuild)
-- **The Key Vault is axa's**: `avdAdminPassword` lives in `kv-axa-westus3` (rg-axa). Deleting
-  rg-axa deletes it, and both `deploy.sh` here and the portal's `avd_deploy()` read it.
-  `../CreateAzaAzure/destroy.sh` refuses while it is there.
+- **The Key Vault is AVD's own** since 2026-11-29: `avdAdminPassword` lives in `kv-avd-462731`
+  (rg-avd; `config.sh` `KEY_VAULT_NAME`). `deploy.sh` creates or recovers it; the portal reads it
+  through app setting `AVD_KV_NAME` (`../OnDemandPortal/3-provision-portal.sh` grants it Key Vault
+  Secrets User). `destroy.sh --all` deletes rg-avd and with it this vault (soft-deleted, recovered
+  by the next deploy). Layout: `../platform/README.md`.
 - The live host `avdh05f627` (built 2026-05-23, Win11 23H2 — out of servicing) had its
   local-admin password reset through the VMAccess extension (`enablevmaccess`) on
   2026-11-22. That is not in git; if it set a value other than the vaulted one, the portal

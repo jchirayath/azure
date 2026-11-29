@@ -204,7 +204,7 @@ def get_secrets():
         # that cannot do the Entra web sign-in a passwordless account requires.
         items.append({"service": "AVD session host — Windows login (local admin)", "path": None,
                       "url": None, "host": _avd_host() or "(no session host deployed)",
-                      "user": f".\\{AVD_ADMIN_USER}", "password": g(AVD_ADMIN_SECRET),
+                      "user": f".\\{AVD_ADMIN_USER}", "password": _avd_pw_or_none(),
                       "note": "Local account on the current session host; the leading .\\ means "
                               "'this computer'. Full administrator — use for plain RDP only."})
     return {"secrets": items}
@@ -223,6 +223,21 @@ AVD_IDLE_MINUTES = int(os.environ.get("AVD_IDLE_MINUTES", "30") or 30)
 AVD_VM_SIZE = os.environ.get("AVD_VM_SIZE", "Standard_D4ds_v4")
 AVD_ADMIN_USER = os.environ.get("AVD_ADMIN_USER", "avdadmin")
 AVD_ADMIN_SECRET = os.environ.get("AVD_ADMIN_SECRET", "avdAdminPassword")
+# AVD's own vault (../platform/README.md); falls back to the axa vault for a portal
+# provisioned before the 2026-11-29 split.
+AVD_KV_NAME = os.environ.get("AVD_KV_NAME") or KV_NAME  # nosemgrep: std.py.environ -- this module is the portal's settings module (Function app settings, as every line above)
+
+
+def _avd_admin_password():
+    kc = SecretClient(vault_url=f"https://{AVD_KV_NAME}.vault.azure.net/", credential=_cred)
+    return kc.get_secret(AVD_ADMIN_SECRET).value
+
+
+def _avd_pw_or_none():
+    try:
+        return _avd_admin_password()
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _avd_host():
@@ -352,8 +367,7 @@ def avd_deploy():
     if _avd_host():
         return {"error": "a session host already exists — destroy it first"}
     host = AVD_VM_PREFIX + os.urandom(3).hex()  # unique => no AAD device-name collision
-    kc = SecretClient(vault_url=f"https://{KV_NAME}.vault.azure.net/", credential=_cred)
-    pw = kc.get_secret(AVD_ADMIN_SECRET).value
+    pw = _avd_admin_password()
     token = _avd_token()
     template = json.loads((Path(__file__).parent / "avd-sessionhost.json").read_text())
     subnet = (f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/{AVD_RG}"

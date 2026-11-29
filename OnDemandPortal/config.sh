@@ -91,4 +91,5 @@ AVD_VM_PREFIX="${AVD_VM_PREFIX:-avdh}"
 AVD_VM_SIZE="${AVD_VM_SIZE:-Standard_D4ds_v4}"
 AVD_ADMIN_USER="${AVD_ADMIN_USER:-avdadmin}"
 AVD_ADMIN_SECRET="${AVD_ADMIN_SECRET:-avdAdminPassword}"
+AVD_KV_NAME="${AVD_KV_NAME:-kv-avd-462731}"   # AVD's own vault (../CreateAvdAzure/config.sh KEY_VAULT_NAME)
 AVD_IDLE_MINUTES="${AVD_IDLE_MINUTES:-30}"   # auto-deallocate host after N min with no Active sessions

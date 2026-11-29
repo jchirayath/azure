@@ -64,7 +64,23 @@ fi
 log "Granting '$ASSIGN_PRINCIPAL' Desktop Virtualization User on the app group..."
 az role assignment create --assignee "$ASSIGN_PRINCIPAL" --role "Desktop Virtualization User" --scope "$AG_ID" -o none 2>/dev/null || true
 
-# ---- 6. Local-admin password (vaulted) --------------------------------------
+# ---- 6. Local-admin password (vaulted in AVD's own vault) -------------------
+if ! az keyvault show -n "$KEY_VAULT_NAME" >/dev/null 2>&1; then
+  if [[ -n "$(az keyvault list-deleted --query "[?name=='$KEY_VAULT_NAME'].name" -o tsv 2>/dev/null)" ]]; then
+    log "Recovering soft-deleted Key Vault $KEY_VAULT_NAME..."
+    az keyvault recover -n "$KEY_VAULT_NAME" -o none || die "could not recover $KEY_VAULT_NAME"
+  else
+    log "Creating Key Vault $KEY_VAULT_NAME in $AVD_RG..."
+    az keyvault create -n "$KEY_VAULT_NAME" -g "$AVD_RG" -l "$AVD_REGION" --enable-rbac-authorization true \
+      --retention-days 90 -o none || die "could not create $KEY_VAULT_NAME"
+  fi
+fi
+KV_SCOPE="$(az keyvault show -n "$KEY_VAULT_NAME" --query id -o tsv)"
+az role assignment create --assignee-object-id "$(az ad signed-in-user show --query id -o tsv)" \
+  --assignee-principal-type User --role "Key Vault Secrets Officer" --scope "$KV_SCOPE" -o none 2>/dev/null || true
+for _ in 1 2 3 4 5 6; do   # a fresh RBAC grant takes a moment to apply
+  az keyvault secret list --vault-name "$KEY_VAULT_NAME" -o none 2>/dev/null && break; sleep 10
+done
 ADMIN_PW="$(az keyvault secret show --vault-name "$KEY_VAULT_NAME" --name "$ADMIN_SECRET_NAME" --query value -o tsv 2>/dev/null)"
 if [[ -z "$ADMIN_PW" ]]; then
   ADMIN_PW="$(openssl rand -base64 24 | tr -d '/+=' | cut -c1-20)Aa1!"
