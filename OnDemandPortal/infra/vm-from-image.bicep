@@ -19,24 +19,24 @@ param imageId string
 @description('Resource ID of the user-assigned identity the VM uses to deallocate itself when idle (optional)')
 param vmIdentityId string = ''
 
+// Matches the live axa-nsg and CreateAzaAzure config.sh NSG_RULES (hardened): every
+// other service sits behind nginx + the AAD gate, and the portal's Ports panel opens
+// service ports on demand as `ondemand-*` rules (shared.ONDEMAND_PORTS). The old
+// default here also opened 8080/10000/5601/9090/3000/8000/25/465/143/993 — Kibana and
+// Prometheus have no auth of their own.
 @description('Inbound TCP ports to open')
 param openPorts array = [
   22
   80
   443
-  8080
   8118
-  10000
-  5601
-  9090
-  3000
-  8000
-  25
   587
-  465
-  143
-  993
 ]
+
+// The golden image's OS disk is 100 GB; a VM from it cannot be smaller. Live disks
+// were switched to Standard SSD after deploy.
+@allowed([ 'Standard_LRS', 'StandardSSD_LRS', 'Premium_LRS' ])
+param osDiskType string = 'StandardSSD_LRS'
 
 resource pip 'Microsoft.Network/publicIPAddresses@2023-09-01' = {
   name: '${vmName}-ip'
@@ -125,7 +125,7 @@ resource vm 'Microsoft.Compute/virtualMachines@2023-09-01' = {
         name: '${vmName}-osdisk'
         createOption: 'FromImage'
         deleteOption: 'Delete'
-        managedDisk: { storageAccountType: 'Premium_LRS' }
+        managedDisk: { storageAccountType: osDiskType }
       }
     }
     networkProfile: {
