@@ -101,16 +101,32 @@ public IP (`reverseFqdn` → cloudapp FQDN) for valid FCrDNS.
 
 ## 3. Key Vault secrets (`kv-axa-westus3`)
 
-| Secret | Used by |
-|---|---|
-| `mysqlRootPassword` | local MySQL root |
-| `guacDbPassword` | local Guacamole DB user (only if `GUAC_USE_LOCAL_MYSQL=true`) |
-| `guacamoleHost` / `guacamoleUser` / `guacamolePassword` | external Guacamole DB (default) |
-| `guacAdminPassword` | Guacamole `guacadmin` web login |
-| `grafanaAdminPassword` | Grafana `admin` |
-| `webminPassword` | Webmin `root` |
-| `splunkAdminPassword` | Splunk `admin` |
-| `vmToolsClientId` / `vmToolsClientSecret` / `vmToolsCookieSecret` | oauth2-proxy (AAD gate for /shell, /db, /kibana, /prometheus) |
+| Secret | Used by | Created by |
+|---|---|---|
+| `mysqlRootPassword` | local MySQL root | `deploy.sh` (`seed_secret`) |
+| `guacDbPassword` | local Guacamole DB user (only if `GUAC_USE_LOCAL_MYSQL=true`) | `deploy.sh` |
+| `guacamoleHost` / `guacamoleUser` / `guacamolePassword` | external Guacamole DB (default) | `deploy.sh` from `.env` `GUAC_SQL_*` — **exists only here; required on a fresh vault** |
+| `guacAdminPassword` | Guacamole `guacadmin` web login | `deploy.sh` |
+| `grafanaAdminPassword` | Grafana `admin` | `deploy.sh` |
+| `webminPassword` | Webmin `root` | `deploy.sh` |
+| `splunkAdminPassword` | Splunk `admin` | `deploy.sh` |
+| `mailRelayPassword` | SASL relay user, port 587 | `deploy.sh` |
+| `uptimeKumaPassword` | Uptime Kuma `admin` (portal Credentials page) | `deploy.sh` (was manual until 2026-11) |
+| `vmToolsClientId` / `vmToolsClientSecret` / `vmToolsCookieSecret` | oauth2-proxy (AAD gate for /shell, /db, /kibana, /prometheus) | `deploy.sh` step 4b (AAD app `axa-vm-tools`) |
+| `avdAdminPassword` | AVD session-host local admin `avdadmin` | `../CreateAvdAzure/deploy.sh`; read by the portal (`avd_deploy`, Credentials) |
+
+**The vault is shared.** `avdAdminPassword` belongs to CreateAvdAzure, and as of
+2026-11-29 the vault also still holds secrets of other stacks: ~25 `betty*`
+entries (betty moved to its own vault `kv-betty-599284` in `rg-podcast`; most are
+rollback copies, a few exist only here — see PodcastHost `INVENTORY.md` §4) plus
+app-signing material (`apple*`, `golfhound*`) that belongs to neither. Deleting
+`rg-axa` deletes the vault. `destroy.sh` therefore refuses while any secret outside
+the AXA set above is present (`ALLOW_FOREIGN_SECRETS=true` overrides), and keeps the
+vault soft-deleted (90 days) unless `PURGE_KV=true`; `deploy.sh` **recovers** a
+soft-deleted vault of the same name (`KV_PURGE_DELETED=true` to purge instead).
+Deleting the vault also deletes the role assignments on it (VM identity, portal
+identity, `AAD DC Administrators`) — rerun `deploy.sh` and
+`../OnDemandPortal/3-provision-portal.sh` to restore them.
 
 Read in the portal **Credentials** page (`/credentials`) via the Function's managed
 identity (Key Vault Secrets User). The VM also keeps `webssh`/Guacamole creds in
@@ -136,8 +152,14 @@ identity (Key Vault Secrets User). The VM also keeps `webssh`/Guacamole creds in
   - `axa.az.aspl.net` → A → VM public IP (updated by the portal on each deploy).
   - `portal.az.aspl.net` → CNAME → `aspl.azurewebsites.net`.
 - **BIND `aspl.net`**: `portal.aspl.net` CNAME → `aspl.azurewebsites.net`; `az` NS delegation to Azure.
-- Custom domains are bound on the `aspl` Function App; HTTPS on custom names needs a
-  BYO cert (Consumption tier has no free managed cert).
+- Custom domains are bound on the `aspl` Function App with free **App Service managed
+  certificates** (SNI) — `../OnDemandPortal/3-provision-portal.sh` binds them from
+  `PORTAL_CUSTOM_DOMAINS` and adds their Entra redirect URIs.
+- Mail records in `az.aspl.net` (`@` SPF, `_dmarc`, `mail._domainkey`) are published
+  **by hand** from `/etc/aza/mail-dns.txt` (module 40). The SPF lists the VM IP and the
+  DKIM TXT matches the private key in `/etc/opendkim/keys` (backed up by `backup.sh`);
+  a fresh build makes a new key → republish `mail._domainkey`. `uptime` CNAME →
+  `axa.az.aspl.net` is set by `deploy.sh`.
 
 ---
 
@@ -244,9 +266,15 @@ Toggle each with `ENABLE_*` in `config.sh`.
 ## 9. Backup / restore
 
 `OnDemandPortal` uses a golden image, so the box rebuilds identically. For user data,
-`CreateAzaAzure/backup.sh` rsyncs `/home`, `/root`, `/usr/local/bin`, `/etc/aza`
-(logs excluded) to `./backups`; `restore.sh` pushes it back. Guacamole data persists
-in the external DB regardless.
+`CreateAzaAzure/backup.sh` rsyncs `/home`, `/root`, `/usr/local/bin`, `/etc/aza`,
+`/etc/opendkim/keys` (logs excluded) to `./backups`; `restore.sh` pushes it back.
+Guacamole data persists in the external DB regardless.
+
+**Not backed up** (lost on a from-scratch rebuild unless the box is recaptured as an
+image first): Docker volumes (Uptime Kuma history/accounts, Adminer), Elasticsearch /
+Splunk indexes, Grafana DB, Netdata/ntopng state, Let's Encrypt account + certs
+(re-issued), anything installed by hand (e.g. a RemoteHound client — enrolment is
+manual, not in any script).
 
 ---
 
@@ -273,7 +301,34 @@ az functionapp config appsettings set -g rg-platform -n aspl --settings \
 ---
 
 ## 11. Known limitations
-- **Custom-domain HTTPS** (`portal.aspl.net`) needs a BYO cert (Consumption tier).
 - **External Guacamole DB** (GearHost) drops idle connections — mitigated by the keepalive.
 - **Kibana/Prometheus** have no native auth — gated by Azure AD (oauth2-proxy) instead.
 - Per-service metric exporters (mysqld/nginx) and Splunk apps are not installed (base config only).
+
+---
+
+## 12. Rebuild from scratch (what git + Key Vault cover)
+
+Order: secrets → backup → (optional) recapture → teardown → build → image → portal.
+
+1. **Vault first.** Move every non-AXA secret out of `kv-axa-westus3` (see §3) — or
+   keep the vault and never delete `rg-axa` as a whole. `destroy.sh` refuses otherwise.
+2. `./backup.sh` (needs the VM running; it is idle-stopped by default).
+3. Teardown. The live box was built by `deploy.sh` (`az vm create` names `axaVMNic`,
+   `axaVNET`), not by the portal bicep (`axa-nic`, `axa-vnet`), so the portal's
+   **Destroy** cannot fully remove it (it deletes by bicep names). Use `./destroy.sh`
+   (after step 1), or delete the VM/NIC/VNet/disk by name to keep the RG + vault.
+4. `VM_DISK_SIZE=30 ./deploy.sh` — one cloud-init boot; needs `.env` only if the vault
+   is new (then `GUAC_SQL_*` are required). 30 GB is the Ubuntu 22.04 image minimum;
+   the full module set (ELK, Splunk, pentest, Docker images) leaves little room for
+   indexes — trim modules or use 64 GB if Splunk/ES will hold data.
+5. Publish DNS by hand if the DKIM key changed (`/etc/aza/mail-dns.txt`); the A record
+   and `uptime` CNAME are set by `deploy.sh`; the `az` delegation is one-time.
+6. `./restore.sh`, then re-enrol any manually installed agent (RemoteHound).
+7. Golden image: `IMAGE_VERSION=1.0.9 ../OnDemandPortal/1-capture-image.sh`. A VM from
+   an image cannot be smaller than the image's disk: `axa-img:1.0.8` is **100 GB**, so a
+   30 GB box needs a new version captured from the 30 GB build. Then point the portal
+   at it (`IMAGE_VERSION` in `OnDemandPortal/config.sh` + rerun `3-provision-portal.sh`,
+   or Operations → Images → select).
+8. `../OnDemandPortal/3-provision-portal.sh` restores the portal identity's roles on
+   `rg-axa` and on the vault, and re-applies Easy Auth.

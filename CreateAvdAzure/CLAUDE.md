@@ -9,7 +9,7 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
 - **`rg-avd`** (kept). Persistent control plane: host pool `hp-avd` (Pooled,
   BreadthFirst), app group `ag-avd-desktop` (Desktop), workspace `ws-avd`, vnet/subnet
   (no public IP — AVD uses **reverse connect**, zero inbound). The **session host VM**
-  (`avdhost0`, Win11 multi-session, TrustedLaunch, **Azure AD-joined**) is the
+  (`avdh<6 hex>`, Win11 24H2 multi-session, TrustedLaunch, **Azure AD-joined**, Standard SSD) is the
   deploy/destroy target.
 - **Agent registration** uses a fresh host-pool **registration token**, applied two ways
   (both proven):
@@ -41,7 +41,7 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
 - **Idle auto-stop**: the `scheduler` timer calls `run_avd_idle()` — deallocates after
   `AVD_IDLE_MINUTES` (30) with no **Active** sessions (tag `avdIdleSince`).
 - MI roles on `rg-avd`: Virtual Machine Contributor + Desktop Virtualization Reader.
-- App settings: `AVD_RG/AVD_VM/AVD_HOSTPOOL/AVD_WORKSPACE/AVD_VM_SIZE/AVD_ADMIN_USER/AVD_ADMIN_SECRET/AVD_IDLE_MINUTES`.
+- App settings: `AVD_RG/AVD_VM_PREFIX/AVD_HOSTPOOL/AVD_WORKSPACE/AVD_VM_SIZE/AVD_ADMIN_USER/AVD_ADMIN_SECRET/AVD_IDLE_MINUTES`.
 
 ## GOTCHAS
 - **Stale AAD device object on redeploy (error `0x801c0083`, "hostnames already exists")**:
@@ -63,3 +63,19 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
 - **AVD metadata region** must support AVD (host pool/app group/workspace) — `westus3` works.
 - **Portal MI can't assign RBAC** (only Contributor) → user login role is granted at RG scope
   by `deploy.sh`/an admin, not by the portal at deploy time.
+- **Changing the image** means three places: `VM_IMAGE` in `config.sh` (deploy.sh), the
+  bicep `imageSku` default (the portal passes no image params), then recompile
+  `infra/sessionhost.json`, copy it to `../OnDemandPortal/api/avd-sessionhost.json`, and
+  rerun `../OnDemandPortal/3-provision-portal.sh`. The OS disk cannot be smaller than the
+  image (~127 GB); `config.sh` `VM_DISK_SIZE` is not passed to the template.
+
+## Dependencies outside rg-avd (check before any rebuild)
+- **The Key Vault is axa's**: `avdAdminPassword` lives in `kv-axa-westus3` (rg-axa). Deleting
+  rg-axa deletes it, and both `deploy.sh` here and the portal's `avd_deploy()` read it.
+  `../CreateAzaAzure/destroy.sh` refuses while it is there.
+- The live host `avdh05f627` (built 2026-05-23, Win11 23H2 — out of servicing) had its
+  local-admin password reset through the VMAccess extension (`enablevmaccess`) on
+  2026-11-22. That is not in git; if it set a value other than the vaulted one, the portal
+  shows a stale password. A redeploy uses the vaulted value again.
+- **RemoteHound**: the host was enrolled by hand (device `avdh05f627`); no script installs
+  the client. A new host (new random name) needs the current enrolment one-liner run on it.
