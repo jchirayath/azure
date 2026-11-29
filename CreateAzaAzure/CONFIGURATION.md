@@ -113,14 +113,13 @@ public IP (`reverseFqdn` → cloudapp FQDN) for valid FCrDNS.
 | `mailRelayPassword` | SASL relay user, port 587 | `deploy.sh` |
 | `uptimeKumaPassword` | Uptime Kuma `admin` (portal Credentials page) | `deploy.sh` (was manual until 2026-11) |
 | `vmToolsClientId` / `vmToolsClientSecret` / `vmToolsCookieSecret` | oauth2-proxy (AAD gate for /shell, /db, /kibana, /prometheus) | `deploy.sh` step 4b (AAD app `axa-vm-tools`) |
-| `avdAdminPassword` | AVD session-host local admin `avdadmin` | `../CreateAvdAzure/deploy.sh`; read by the portal (`avd_deploy`, Credentials) |
-
-**The vault is shared.** `avdAdminPassword` belongs to CreateAvdAzure, and as of
-2026-11-29 the vault also still holds secrets of other stacks: ~25 `betty*`
-entries (betty moved to its own vault `kv-betty-599284` in `rg-podcast`; most are
-rollback copies, a few exist only here — see PodcastHost `INVENTORY.md` §4) plus
-app-signing material (`apple*`, `golfhound*`) that belongs to neither. Deleting
-`rg-axa` deletes the vault. `destroy.sh` therefore refuses while any secret outside
+**The vault is axa's only** (2026-11-29, `../platform/README.md`): the `betty*`
+secrets moved to `kv-betty-599284`, the `apple*` / `golfhound*` signing material to
+the shared `kv-platform-462731`, and `avdAdminPassword` to AVD's `kv-avd-462731`.
+A rollback copy of `avdAdminPassword` stays here until the portal is redeployed with
+app setting `AVD_KV_NAME` (`3-provision-portal.sh`); delete it then
+(`az keyvault secret delete --vault-name kv-axa-westus3 -n avdAdminPassword`).
+Deleting `rg-axa` deletes the vault. `destroy.sh` therefore refuses while any secret outside
 the AXA set above is present (`ALLOW_FOREIGN_SECRETS=true` overrides), and keeps the
 vault soft-deleted (90 days) unless `PURGE_KV=true`; `deploy.sh` **recovers** a
 soft-deleted vault of the same name (`KV_PURGE_DELETED=true` to purge instead).
