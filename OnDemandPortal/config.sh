@@ -29,7 +29,8 @@ IMAGE_PUBLISHER="${IMAGE_PUBLISHER:-aspl}"
 IMAGE_OFFER="${IMAGE_OFFER:-axa}"
 IMAGE_SKU="${IMAGE_SKU:-ubuntu2204}"
 
-# Managed identity the Function API runs as (Contributor on rg-axa + DNS on rg-dns).
+# (unused) The Function runs as its SYSTEM-assigned identity; no user-assigned
+# axa-portal-identity exists. Kept so old overrides do not break.
 PORTAL_IDENTITY="${PORTAL_IDENTITY:-axa-portal-identity}"
 # User-assigned identity attached to each VM so it can deallocate itself when idle.
 VM_IDENTITY="${VM_IDENTITY:-axa-vm-identity}"
@@ -41,6 +42,23 @@ FUNCTION_APP="${FUNCTION_APP:-aspl}"                  # Function App serving the
 # deterministically from the subscription in 3-provision-portal.sh (stable across runs).
 FUNCTION_STORAGE="${FUNCTION_STORAGE:-}"
 PORTAL_REGION="${PORTAL_REGION:-westus2}"             # SWA free tier regions are limited
+
+# Custom hostnames bound to the Function App, each with a free App Service managed
+# certificate (SNI). DNS must already point at <app>.azurewebsites.net:
+#   portal.az.aspl.net -> CNAME in Azure DNS (rg-dns/az.aspl.net)
+#   portal.aspl.net    -> CNAME at the aspl.net registrar/BIND (outside Azure)
+# Each also needs the redirect URI https://<host>/.auth/login/aad/callback on the
+# Entra app — 3-provision-portal.sh adds them.
+PORTAL_CUSTOM_DOMAINS="${PORTAL_CUSTOM_DOMAINS:-portal.az.aspl.net portal.aspl.net}"
+
+# Who may sign in. The Entra app's service principal has "Assignment required"
+# ON, so only users/groups assigned to the app get past Easy Auth (a tenant
+# account alone is not enough). Space-separated UPNs or group display names,
+# assigned idempotently. Keep the list OUT of this public repo: set it in
+# OnDemandPortal/.env (gitignored) or the environment. Empty = leave the
+# current assignments alone.
+PORTAL_USERS="${PORTAL_USERS:-}"
+PORTAL_GROUPS="${PORTAL_GROUPS:-}"
 
 # ---- Cost dashboard ---------------------------------------------------------
 # Display-only monthly spend target shown on the Operations page (no Azure budget

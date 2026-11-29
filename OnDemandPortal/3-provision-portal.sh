@@ -10,6 +10,8 @@
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
+# Optional private overrides (e.g. PORTAL_USERS) — gitignored, never committed.
+if [[ -f ./.env ]]; then set -a; source ./.env; set +a; fi
 source ./config.sh
 
 log() { printf '\033[0;34m==>\033[0m %s\n' "$*"; }
@@ -184,14 +186,37 @@ ok "Function deployed."
 FQDN="${FUNCTION_APP}.azurewebsites.net"
 log "Registering AAD app for sign-in..."
 APP_ID="$(az ad app list --display-name "$FUNCTION_APP" --query '[0].appId' -o tsv 2>/dev/null)"
+# One redirect URI per hostname the portal answers on. `--web-redirect-uris`
+# REPLACES the list, so pass all of them (a bare azurewebsites URI here used to
+# drop the custom-domain callbacks and break sign-in on portal.*).
+REDIRECTS=("https://${FQDN}/.auth/login/aad/callback")
+for d in ${PORTAL_CUSTOM_DOMAINS:-}; do REDIRECTS+=("https://${d}/.auth/login/aad/callback"); done
 if [[ -z "$APP_ID" ]]; then
   APP_ID="$(az ad app create --display-name "$FUNCTION_APP" \
-    --web-redirect-uris "https://${FQDN}/.auth/login/aad/callback" \
+    --web-redirect-uris "${REDIRECTS[@]}" \
     --enable-id-token-issuance true --sign-in-audience AzureADMyOrg --query appId -o tsv)"
 else
-  az ad app update --id "$APP_ID" --web-redirect-uris "https://${FQDN}/.auth/login/aad/callback" \
+  az ad app update --id "$APP_ID" --web-redirect-uris "${REDIRECTS[@]}" \
     --enable-id-token-issuance true -o none
 fi
+# Service principal with "Assignment required" ON: only assigned users/groups may sign in.
+SP_OID="$(az ad sp show --id "$APP_ID" --query id -o tsv 2>/dev/null || true)"
+[[ -z "$SP_OID" ]] && SP_OID="$(az ad sp create --id "$APP_ID" --query id -o tsv)"
+az ad sp update --id "$APP_ID" --set appRoleAssignmentRequired=true -o none
+assign_portal() {  # principal object id, label
+  az rest --method post \
+    --url "https://graph.microsoft.com/v1.0/servicePrincipals/${SP_OID}/appRoleAssignedTo" \
+    --body "{\"principalId\":\"$1\",\"resourceId\":\"${SP_OID}\",\"appRoleId\":\"00000000-0000-0000-0000-000000000000\"}" \
+    -o none 2>/dev/null && ok "portal access: $2" || ok "portal access: $2 (already assigned)"
+}
+for u in ${PORTAL_USERS:-}; do
+  oid="$(az ad user show --id "$u" --query id -o tsv 2>/dev/null)" || { echo "WARNING: no such user $u" >&2; continue; }
+  assign_portal "$oid" "$u"
+done
+for g in ${PORTAL_GROUPS:-}; do
+  oid="$(az ad group show --group "$g" --query id -o tsv 2>/dev/null)" || { echo "WARNING: no such group $g" >&2; continue; }
+  assign_portal "$oid" "group $g"
+done
 SECRET="$(az ad app credential reset --id "$APP_ID" --display-name easyauth --query password -o tsv)"
 # Microsoft Graph User.Read (delegated) — user-consentable, avoids AADSTS650056.
 az ad app permission add --id "$APP_ID" \
@@ -233,6 +258,26 @@ JSON
 az rest --method put \
   --url "https://management.azure.com${SITE}/config/authsettingsV2?api-version=2022-03-01" \
   --body @/tmp/authv2.json -o none
+
+# ---- 7. Custom hostnames + free managed certificates -------------------------
+# Needs the CNAME (see config.sh) in place first; a missing one only warns.
+for d in ${PORTAL_CUSTOM_DOMAINS:-}; do
+  if ! az functionapp config hostname list -g "$PLATFORM_RG" --webapp-name "$FUNCTION_APP" \
+       --query "[?name=='$d'].name" -o tsv | grep -q .; then
+    log "Binding hostname $d..."
+    az functionapp config hostname add -g "$PLATFORM_RG" --webapp-name "$FUNCTION_APP" --hostname "$d" -o none \
+      || { echo "WARNING: could not bind $d (CNAME to $FQDN missing?)" >&2; continue; }
+  fi
+  THUMB="$(az functionapp config ssl list -g "$PLATFORM_RG" --query "[?canonicalName=='$d'].thumbprint | [0]" -o tsv 2>/dev/null)"
+  if [[ -z "$THUMB" ]]; then
+    log "Creating managed certificate for $d..."
+    THUMB="$(az functionapp config ssl create -g "$PLATFORM_RG" -n "$FUNCTION_APP" --hostname "$d" \
+      --query thumbprint -o tsv 2>/dev/null)" || { echo "WARNING: managed cert for $d failed" >&2; continue; }
+  fi
+  az functionapp config ssl bind -g "$PLATFORM_RG" -n "$FUNCTION_APP" \
+    --certificate-thumbprint "$THUMB" --ssl-type SNI -o none 2>/dev/null \
+    && ok "https://$d (managed cert)" || echo "WARNING: could not bind the cert for $d" >&2
+done
 
 echo
 ok "Portal is live (sign-in restricted to tenant $TENANT_ID):"
