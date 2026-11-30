@@ -31,9 +31,21 @@ for src in "${BACKUP_SOURCES[@]}"; do
   local_path="$RESTORE_DIR$src"      # e.g. <dir>/home  (matches /home on the VM)
   [[ -d "$local_path" ]] || { warn "  no captured data for $src; skipping"; continue; }
   log "  restoring $src"
-  rsync -az -e "ssh $SSH_OPTS" --rsync-path="sudo rsync" \
+  # Never copy owners: the backup's files belong to the local (Mac) user, and
+  # `sudo rsync -a` would hand e.g. /home/azureuser/.ssh to that uid, which locks
+  # sshd out (StrictModes) — found on the 2026-11-29 rebuild. Owners are set below.
+  rsync -rlptD --no-owner --no-group -z -e "ssh $SSH_OPTS" --rsync-path="sudo rsync" \
     "$local_path/" "${VM_ADMIN_USER}@${HOST}:${src}/" \
     || warn "restore of $src reported errors."
 done
+
+log "  setting owners on the VM"
+# shellcheck disable=SC2029,SC2016
+ssh $SSH_OPTS "${VM_ADMIN_USER}@${HOST}" 'sudo sh -c "
+  for d in /home/*; do u=\$(basename \$d); id \$u >/dev/null 2>&1 && chown -R \$u:\$u \$d; done
+  chown -R root:root /root /usr/local/bin /etc/aza 2>/dev/null
+  id opendkim >/dev/null 2>&1 && chown -R opendkim:opendkim /etc/opendkim/keys 2>/dev/null
+  chmod 700 /home/'"${VM_ADMIN_USER}"'/.ssh 2>/dev/null; true"' \
+  || warn "could not set owners — check /home/${VM_ADMIN_USER}/.ssh before logging out"
 
 ok "Restore complete. You may need to restart affected services."
