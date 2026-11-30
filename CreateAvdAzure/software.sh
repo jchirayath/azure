@@ -25,6 +25,13 @@ HOST="${1:-$(az vm list -g "$AVD_RG" --query "[?starts_with(name,'${SH_PREFIX}')
 [[ -n "$HOST" ]] || die "no session host in $AVD_RG"
 log "Starting $HOST (idle auto-stop may have deallocated it)..."
 az vm start -g "$AVD_RG" -n "$HOST" -o none
+# The portal's idle timer (run_avd_idle) deallocates a host AVD_IDLE_MINUTES after
+# the time in tag avdIdleSince, and a session-less install looks idle: on
+# 2026-11-29 it stopped the host in the middle of the RSAT step. Push the mark an
+# hour ahead so the install gets AVD_IDLE_MINUTES + 60 min; the timer resets the
+# tag itself once a session starts or the host stops.
+az vm update -g "$AVD_RG" -n "$HOST" --set "tags.avdIdleSince=$(( $(date +%s) + 3600 ))" -o none \
+  || log "WARNING: could not hold the idle auto-stop; a long install may be cut off"
 
 PKGS="${AVD_CHOCO_PACKAGES}"
 log "Chocolatey + packages on $HOST: $PKGS"
