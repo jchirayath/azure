@@ -271,6 +271,11 @@ def get_avd():
         out["state"] = "running" if power == "running" else power
     except Exception:  # noqa: BLE001
         out["state"] = "down"
+    # Tools ../CreateAvdAzure/software.sh installed and recorded on the host
+    # (tag avdSoftware: package ids + rsat:<n>/<total>; avdSoftwareAt: when).
+    sw = _avd_tag(host, "avdSoftware") or ""
+    out["software"] = [s for s in sw.split(",") if s]
+    out["software_at"] = _avd_tag(host, "avdSoftwareAt") or ""
     return out
 
 
@@ -546,6 +551,8 @@ def get_status():
         "fqdn": fqdn,
         "customFqdn": cfqdn,
         "holdUntil": _get_hold(),
+        # Network tools on the image (app setting from CreateAzaAzure/payload/files/network-tools.txt).
+        "tools": [t for t in os.environ.get("AXA_TOOLS", "").split(",") if t],  # nosemgrep: std.py.environ -- read at request time like the module's other app settings
     }
 
 

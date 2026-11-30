@@ -104,6 +104,11 @@ az role assignment create --assignee-object-id "$VM_IDENTITY_PRINCIPAL" --assign
   --role "Virtual Machine Contributor" --scope "/subscriptions/$SUB_ID/resourceGroups/$VM_RESOURCE_GROUP" -o none 2>/dev/null || true
 
 # ---- 4. App settings --------------------------------------------------------
+# Network tools on the AXA image — the same list 72-nettools.sh installs, plus the
+# network tools 70-pentest.sh brings — for the portal's AXA card.
+AXA_TOOLS="$(grep -v -e '^#' -e '^$' ../CreateAzaAzure/payload/files/network-tools.txt | cut -d'|' -f2 | paste -sd, -)"
+AXA_TOOLS="${AXA_TOOLS},nmap,masscan,tcpdump,tshark,hping3,netcat,dig,whois"
+
 log "Setting Function App settings..."
 az functionapp config appsettings set -g "$PLATFORM_RG" -n "$FUNCTION_APP" --settings \
   SUBSCRIPTION_ID="$SUB_ID" VM_RESOURCE_GROUP="$VM_RESOURCE_GROUP" VM_HOSTNAME="$VM_HOSTNAME" \
@@ -115,7 +120,7 @@ az functionapp config appsettings set -g "$PLATFORM_RG" -n "$FUNCTION_APP" --set
   AVD_RG="${AVD_RG:-}" AVD_HOSTPOOL="${AVD_HOSTPOOL:-}" AVD_WORKSPACE="${AVD_WORKSPACE:-}" \
   AVD_VM_PREFIX="${AVD_VM_PREFIX:-avdh}" AVD_VM_SIZE="${AVD_VM_SIZE:-Standard_D4ds_v4}" \
   AVD_ADMIN_USER="${AVD_ADMIN_USER:-avdadmin}" AVD_ADMIN_SECRET="${AVD_ADMIN_SECRET:-avdAdminPassword}" \
-  AVD_KV_NAME="${AVD_KV_NAME:-}" \
+  AVD_KV_NAME="${AVD_KV_NAME:-}" AXA_TOOLS="$AXA_TOOLS" \
   AVD_IDLE_MINUTES="${AVD_IDLE_MINUTES:-30}" \
   PODCAST_RG="${PODCAST_RG:-}" PODCAST_VM="${PODCAST_VM:-podcast}" \
   PODCAST_DOMAIN="${PODCAST_DOMAIN:-}" PODCAST_FEED="${PODCAST_FEED:-}" -o none

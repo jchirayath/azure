@@ -57,6 +57,7 @@
     <div class="left">
       <div class="state"><span class="dot" id="dot"></span><span id="state">checking…</span></div>
       <div class="sub" id="sub">on-demand VM · auto-stops when idle</div>
+      <div class="sub" style="margin-top:6px; line-height:1.6"><b>Network tools:</b> <span id="axaTools">checking…</span></div>
     </div>
     <button class="start"  id="btnDeploy"  disabled>Deploy</button>
     <button class="start"  id="btnStart"   disabled>Start</button>
@@ -72,7 +73,8 @@
       <div class="state"><span class="dot" id="avdDot"></span><span id="avdState">checking…</span></div>
       <div class="sub" style="margin-top:8px; line-height:1.7">
         Standard_D4ds_v4 · westus3 · Azure AD-joined<br>
-        <b>Connect:</b> <a href="https://client.wvd.microsoft.com/arm/webclient/index.html" target="_blank" rel="noopener">AVD web client ↗</a> — sign in with your Azure AD account (or use the Remote Desktop app and subscribe to your workspace).
+        <b>Connect:</b> <a href="https://client.wvd.microsoft.com/arm/webclient/index.html" target="_blank" rel="noopener">AVD web client ↗</a> — sign in with your Azure AD account (or use the Remote Desktop app and subscribe to your workspace).<br>
+        <b>Installed tools:</b> <span id="avdSoftware">checking…</span>
       </div>
     </div>
     <button class="start" id="avdDeploy"  disabled>Deploy</button>
@@ -358,6 +360,9 @@
         $("state").textContent = s.state || "unknown";
         $("sub").textContent = s.holdUntil ? "held running until " + new Date(s.holdUntil*1000).toLocaleString()
           : (st === "running" ? "running · auto-stops when idle" : "on-demand VM · auto-stops when idle");
+        // From CreateAzaAzure/payload/files/network-tools.txt via app setting AXA_TOOLS. Plain text only.
+        $("axaTools").textContent = (s.tools && s.tools.length) ? s.tools.join(", ") + " — run them from /shell"
+          : "not published (rerun OnDemandPortal/3-provision-portal.sh)";
         paintButtons(st); return st;
       } catch (e) { $("state").textContent = "status unavailable"; }
     }
@@ -397,6 +402,17 @@
         $("avdStart").disabled   = busy || !isStopped;
         $("avdStop").disabled    = busy || !isRunning;
         $("avdDestroy").disabled = busy || isDown;
+        // Recorded by CreateAvdAzure/software.sh (Chocolatey packages + RSAT). Plain text only.
+        const NAMES = { googlechrome: "Chrome", putty: "PuTTY", sysinternals: "Sysinternals",
+          "powershell-core": "PowerShell 7", vscode: "VS Code", "7zip": "7-Zip",
+          notepadplusplus: "Notepad++", winscp: "WinSCP", wireshark: "Wireshark", git: "Git" };
+        const sw = (s.software || []).map(id => {
+          if (id.startsWith("rsat:")) return "RSAT (" + id.slice(5).replace("/", " of ") + " features)";
+          return NAMES[id.toLowerCase()] || id;
+        });
+        $("avdSoftware").textContent = isDown ? "— (no session host)"
+          : sw.length ? sw.join(", ") + (s.software_at ? "  · recorded " + s.software_at.slice(0, 10) : "")
+          : "none recorded — run CreateAvdAzure/software.sh";
         return st;
       } catch { /* ignore */ }
     }

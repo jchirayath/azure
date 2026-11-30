@@ -34,6 +34,7 @@ az vm update -g "$AVD_RG" -n "$HOST" --set "tags.avdIdleSince=$(( $(date +%s) + 
   || log "WARNING: could not hold the idle auto-stop; a long install may be cut off"
 
 PKGS="${AVD_CHOCO_PACKAGES}"
+TMP_OUT="$(mktemp)"; TMP_RSAT="$(mktemp)"; trap 'rm -f "$TMP_OUT" "$TMP_RSAT"' EXIT
 log "Chocolatey + packages on $HOST: $PKGS"
 az vm run-command invoke -g "$AVD_RG" -n "$HOST" --command-id RunPowerShellScript --scripts "
 \$ErrorActionPreference='Continue'
@@ -48,11 +49,28 @@ foreach (\$p in '$PKGS'.Split(' ', [StringSplitOptions]::RemoveEmptyEntries)) {
   choco upgrade \$p -y --no-progress --limit-output | Select-Object -Last 1
 }
 '== installed (choco)'; choco list --limit-output | Out-String
-" --query "value[0].message" -o tsv | tail -40
+" --query "value[0].message" -o tsv > "$TMP_OUT"
+tail -40 "$TMP_OUT"
 
 log "RSAT capabilities on $HOST (Windows Update; slow the first time)..."
 az vm run-command invoke -g "$AVD_RG" -n "$HOST" --command-id RunPowerShellScript --scripts "
 \$todo = Get-WindowsCapability -Online -Name 'Rsat*' | Where-Object State -ne 'Installed'
 foreach (\$c in \$todo) { try { Add-WindowsCapability -Online -Name \$c.Name -ErrorAction Stop | Out-Null; 'added ' + \$c.Name } catch { 'FAILED ' + \$c.Name + ': ' + \$_.Exception.Message } }
 '== RSAT installed: ' + (Get-WindowsCapability -Online -Name 'Rsat*' | Where-Object State -eq 'Installed').Count + ' of ' + (Get-WindowsCapability -Online -Name 'Rsat*').Count
-" --query "value[0].message" -o tsv | tail -30
+" --query "value[0].message" -o tsv > "$TMP_RSAT"
+tail -30 "$TMP_RSAT"
+
+# ---- Record what is really installed, for the portal's AVD card --------------
+# Tag avdSoftware = the requested package ids choco lists as installed, plus
+# rsat:<installed>/<total>; avdSoftwareAt = when. (Tag values are capped at 256
+# chars; the default list is ~110.)
+have=()
+for p in $PKGS; do
+  grep -qi "^${p}|" "$TMP_OUT" && have+=("$p")
+done
+rsat="$(sed -n 's/.*== RSAT installed: \([0-9]*\) of \([0-9]*\).*/\1\/\2/p' "$TMP_RSAT" | tail -1)"
+[[ -n "$rsat" ]] && have+=("rsat:$rsat")
+sw="$(IFS=,; echo "${have[*]}")"
+az vm update -g "$AVD_RG" -n "$HOST" --set "tags.avdSoftware=${sw:0:256}" \
+  "tags.avdSoftwareAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o none \
+  && log "Recorded on $HOST: $sw" || log "WARNING: could not record the installed list (portal card)"

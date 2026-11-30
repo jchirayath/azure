@@ -12,8 +12,19 @@ source "$AZA_HOME/lib/remote.sh"
 
 NIC="$(ip -o -4 route show to default | awk '{print $5}' | head -1)"; NIC="${NIC:-eth0}"
 
-log "Installing CLI network toolkit (mtr/iftop/nload/bmon/nethogs/iptraf-ng/iperf3/...)..."
-apt_install mtr-tiny iftop nload bmon nethogs iptraf-ng vnstat iperf3 tcptraceroute speedtest-cli
+log "Installing CLI network toolkit (files/network-tools.txt)..."
+# termshark/tshark would prompt about setuid dumpcap — preseed it non-interactive.
+echo "wireshark-common wireshark-common/install-setuid boolean true" | sudo debconf-set-selections
+NT_OK=0; NT_SKIP=()
+while IFS='|' read -r pkg _name _why; do
+  case "$pkg" in ''|\#*) continue ;; esac
+  if sudo -E DEBIAN_FRONTEND=noninteractive apt-get install -y "$pkg" >/dev/null 2>&1; then
+    NT_OK=$((NT_OK+1))
+  else
+    NT_SKIP+=("$pkg")
+  fi
+done < "$AZA_HOME/files/network-tools.txt"
+ok "Network toolkit: $NT_OK installed${NT_SKIP[*]:+; not available here: ${NT_SKIP[*]}}"
 
 # --- Netdata (real-time metrics, localhost only; nginx /netdata/ gates via AAD) ---
 log "Installing Netdata (localhost:19999)..."

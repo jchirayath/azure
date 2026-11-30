@@ -1,0 +1,32 @@
+# Network debugging toolkit on the AXA box — ONE list, two readers:
+#   - modules/72-nettools.sh installs every package here (one at a time; a package
+#     missing from this Ubuntu release is skipped and reported, never fatal);
+#   - ../../../OnDemandPortal/3-provision-portal.sh publishes the names to the portal
+#     (app setting AXA_TOOLS) for the "Network tools" line on the AXA card.
+# Format: apt-package|Name shown on the portal|what it is for
+# (nmap, masscan, tcpdump, tshark, hping3, netcat, dnsutils, whois come with 70-pentest.sh.)
+mtr-tiny|mtr|traceroute + ping in one, live per-hop loss/latency
+traceroute|traceroute|classic path tracing (UDP/ICMP/TCP)
+tcptraceroute|tcptraceroute|trace over TCP to a port (through firewalls)
+iputils-tracepath|tracepath|path MTU discovery
+iputils-arping|arping|ARP-level reachability on the local segment
+iperf3|iperf3|throughput tests
+speedtest-cli|speedtest|internet bandwidth
+iftop|iftop|live bandwidth per connection
+nload|nload|live bandwidth per interface
+bmon|bmon|bandwidth monitor with history
+nethogs|nethogs|bandwidth per process
+iptraf-ng|iptraf-ng|interactive IP traffic monitor
+vnstat|vnstat|traffic history per interface
+termshark|termshark|Wireshark-style packet browser in the terminal
+ngrep|ngrep|grep across packet payloads
+tcpflow|tcpflow|reassemble TCP streams to files
+socat|socat|relay/inspect any socket (TLS, UDP, UNIX)
+net-tools|netstat/ifconfig|legacy netstat, ifconfig, route, arp
+conntrack|conntrack|inspect the kernel connection-tracking table
+ethtool|ethtool|NIC link, offload and driver settings
+ipcalc|ipcalc|subnet calculator
+ldnsutils|drill|DNS lookups incl. DNSSEC tracing
+lsof|lsof|which process holds which socket
+httpie|httpie|readable HTTP requests for API debugging
+swaks|swaks|SMTP test client
