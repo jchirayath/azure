@@ -23,15 +23,19 @@ az account set --subscription "$AZURE_SUBSCRIPTION"
 
 HOST="${1:-$(az vm list -g "$AVD_RG" --query "[?starts_with(name,'${SH_PREFIX}')].name | [0]" -o tsv)}"
 [[ -n "$HOST" ]] || die "no session host in $AVD_RG"
-log "Starting $HOST (idle auto-stop may have deallocated it)..."
-az vm start -g "$AVD_RG" -n "$HOST" -o none
+VM_ID="$(az vm show -g "$AVD_RG" -n "$HOST" --query id -o tsv)"
 # The portal's idle timer (run_avd_idle) deallocates a host AVD_IDLE_MINUTES after
 # the time in tag avdIdleSince, and a session-less install looks idle: on
-# 2026-11-29 it stopped the host in the middle of the RSAT step. Push the mark an
-# hour ahead so the install gets AVD_IDLE_MINUTES + 60 min; the timer resets the
-# tag itself once a session starts or the host stops.
-az vm update -g "$AVD_RG" -n "$HOST" --set "tags.avdIdleSince=$(( $(date +%s) + 3600 ))" -o none \
+# 2026-11-29 it stopped the host in the middle of the RSAT step, and again right
+# after a start. Push the mark an hour ahead BEFORE starting, so the install gets
+# AVD_IDLE_MINUTES + 60 min; the timer resets the tag once a session starts or the
+# host stops. (`az tag update` stores strings; `az vm update --set` sends a number
+# and fails.)
+az tag update --resource-id "$VM_ID" --operation Merge \
+  --tags "avdIdleSince=$(( $(date +%s) + 3600 ))" -o none \
   || log "WARNING: could not hold the idle auto-stop; a long install may be cut off"
+log "Starting $HOST (idle auto-stop may have deallocated it)..."
+az vm start -g "$AVD_RG" -n "$HOST" -o none
 
 PKGS="${AVD_CHOCO_PACKAGES}"
 TMP_OUT="$(mktemp)"; TMP_RSAT="$(mktemp)"; trap 'rm -f "$TMP_OUT" "$TMP_RSAT"' EXIT
@@ -71,6 +75,6 @@ done
 rsat="$(sed -n 's/.*== RSAT installed: \([0-9]*\) of \([0-9]*\).*/\1\/\2/p' "$TMP_RSAT" | tail -1)"
 [[ -n "$rsat" ]] && have+=("rsat:$rsat")
 sw="$(IFS=,; echo "${have[*]}")"
-az vm update -g "$AVD_RG" -n "$HOST" --set "tags.avdSoftware=${sw:0:256}" \
-  "tags.avdSoftwareAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o none \
+az tag update --resource-id "$VM_ID" --operation Merge --tags "avdSoftware=${sw:0:256}" \
+  "avdSoftwareAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)" -o none \
   && log "Recorded on $HOST: $sw" || log "WARNING: could not record the installed list (portal card)"
