@@ -124,11 +124,13 @@ SEED_PY="$AZA_HOME/files/seed-uptime-kuma.py"
 if [[ -f "$MON_LIST" && -f "$SEED_PY" ]]; then
   KUMA_DB="$(sudo docker volume inspect uptime-kuma -f '{{ .Mountpoint }}' 2>/dev/null)/kuma.db"
   # Wait for Kuma to create + migrate its DB (the monitor table must exist).
+  # Probe READ-ONLY: a plain sqlite3.connect() creates an empty kuma.db when Kuma
+  # has not made it yet, and Kuma then fails on it ("no such table: setting").
   for _ in $(seq 1 30); do
-    sudo python3 -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute('select 1 from monitor limit 1')" "$KUMA_DB" >/dev/null 2>&1 && break
+    sudo python3 -c "import sqlite3,sys; sqlite3.connect('file:'+sys.argv[1]+'?mode=ro', uri=True).execute('select 1 from monitor limit 1')" "$KUMA_DB" >/dev/null 2>&1 && break
     sleep 2
   done
-  if sudo python3 -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute('select 1 from monitor limit 1')" "$KUMA_DB" >/dev/null 2>&1; then
+  if sudo python3 -c "import sqlite3,sys; sqlite3.connect('file:'+sys.argv[1]+'?mode=ro', uri=True).execute('select 1 from monitor limit 1')" "$KUMA_DB" >/dev/null 2>&1; then
     log "Seeding Uptime Kuma monitors from $(basename "$MON_LIST")..."
     sudo docker stop uptime-kuma >/dev/null 2>&1 || true
     sudo python3 "$SEED_PY" "$KUMA_DB" "$MON_LIST" || warn "uptime monitor seeding reported an error"

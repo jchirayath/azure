@@ -90,6 +90,10 @@ if ! sudo fail2ban-regex /dev/null /etc/fail2ban/filter.d/aza-weblogin.conf >/de
   sudo sed -i 's/^enabled  = true  *# aza-weblogin//' /etc/fail2ban/jail.d/aza.local 2>/dev/null || true
 fi
 
+# nginx (30-nginx.sh) runs after this module, so its access log does not exist
+# yet; a jail whose logpath is missing makes fail2ban refuse to start at all.
+sudo install -d -m 0755 /var/log/nginx
+sudo touch /var/log/nginx/access.log /var/log/nginx/error.log
 sudo systemctl enable fail2ban
 sudo systemctl restart fail2ban
 sleep 3
