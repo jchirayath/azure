@@ -131,6 +131,11 @@ for i in $(seq 1 20); do
   sleep 15
 done
 
+# ---- 12. Admin toolset (Chocolatey packages + RSAT) -------------------------
+if [[ "${AVD_INSTALL_SOFTWARE}" == "true" ]]; then
+  ./software.sh "$SH_NAME" || log "WARNING: software.sh reported a problem (re-run ./software.sh)"
+fi
+
 echo
 ok "AVD on-demand stack deployed."
 echo "    RG          : $AVD_RG   Host pool: $HOSTPOOL ($POOL_TYPE)"

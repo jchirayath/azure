@@ -48,6 +48,12 @@ ASSIGN_PRINCIPAL_TYPE="${ASSIGN_PRINCIPAL_TYPE:-User}"   # User or Group
 KEY_VAULT_NAME="${KEY_VAULT_NAME:-kv-avd-462731}"
 ADMIN_SECRET_NAME="${ADMIN_SECRET_NAME:-avdAdminPassword}"
 
+# ---- Admin toolset on the session host (software.sh, run by deploy.sh) -------
+# Chocolatey package ids (community repo). RSAT is installed separately as a
+# Windows capability. Set AVD_INSTALL_SOFTWARE=false to skip it in deploy.sh.
+AVD_CHOCO_PACKAGES="${AVD_CHOCO_PACKAGES:-googlechrome putty sysinternals powershell-core vscode 7zip notepadplusplus winscp wireshark git}"
+AVD_INSTALL_SOFTWARE="${AVD_INSTALL_SOFTWARE:-true}"
+
 # ---- AVD agent (stable "latest" download links used for registration) -------
 AVD_AGENT_URL="${AVD_AGENT_URL:-https://go.microsoft.com/fwlink/?linkid=2310011}"
 AVD_BOOTLOADER_URL="${AVD_BOOTLOADER_URL:-https://go.microsoft.com/fwlink/?linkid=2311028}"

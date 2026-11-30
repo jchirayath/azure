@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# =============================================================================
+# software.sh — install the admin toolset on the current AVD session host.
+#
+#   ./software.sh              # the host found in rg-avd (prefix SH_PREFIX)
+#   ./software.sh avdh2ad6b0   # a specific host
+#
+# Runs as SYSTEM through `az vm run-command` (no inbound ports needed):
+#   1. Chocolatey (community.chocolatey.org installer) if missing, then every
+#      package in AVD_CHOCO_PACKAGES (config.sh) — install or upgrade, idempotent.
+#   2. RSAT (Remote Server Administration Tools) — a Windows capability, not a
+#      Chocolatey package: every Rsat.* capability not yet installed (from Windows
+#      Update; the slow part, ~10–20 min the first time).
+# deploy.sh calls this after registration; run it by hand after a portal Deploy
+# (the portal's own deploy does not install software).
+# =============================================================================
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+source ./config.sh
+log() { printf '\033[0;34m==>\033[0m %s\n' "$*"; }
+die() { printf '\033[0;31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+az account set --subscription "$AZURE_SUBSCRIPTION"
+
+HOST="${1:-$(az vm list -g "$AVD_RG" --query "[?starts_with(name,'${SH_PREFIX}')].name | [0]" -o tsv)}"
+[[ -n "$HOST" ]] || die "no session host in $AVD_RG"
+log "Starting $HOST (idle auto-stop may have deallocated it)..."
+az vm start -g "$AVD_RG" -n "$HOST" -o none
+
+PKGS="${AVD_CHOCO_PACKAGES}"
+log "Chocolatey + packages on $HOST: $PKGS"
+az vm run-command invoke -g "$AVD_RG" -n "$HOST" --command-id RunPowerShellScript --scripts "
+\$ErrorActionPreference='Continue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+if (-not (Get-Command choco -ErrorAction SilentlyContinue)) {
+  Set-ExecutionPolicy Bypass -Scope Process -Force
+  Invoke-Expression ((New-Object Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+  \$env:Path += ';C:\\ProgramData\\chocolatey\\bin'
+}
+choco feature enable -n allowGlobalConfirmation | Out-Null
+foreach (\$p in '$PKGS'.Split(' ', [StringSplitOptions]::RemoveEmptyEntries)) {
+  choco upgrade \$p -y --no-progress --limit-output | Select-Object -Last 1
+}
+'== installed (choco)'; choco list --limit-output | Out-String
+" --query "value[0].message" -o tsv | tail -40
+
+log "RSAT capabilities on $HOST (Windows Update; slow the first time)..."
+az vm run-command invoke -g "$AVD_RG" -n "$HOST" --command-id RunPowerShellScript --scripts "
+\$todo = Get-WindowsCapability -Online -Name 'Rsat*' | Where-Object State -ne 'Installed'
+foreach (\$c in \$todo) { try { Add-WindowsCapability -Online -Name \$c.Name -ErrorAction Stop | Out-Null; 'added ' + \$c.Name } catch { 'FAILED ' + \$c.Name + ': ' + \$_.Exception.Message } }
+'== RSAT installed: ' + (Get-WindowsCapability -Online -Name 'Rsat*' | Where-Object State -eq 'Installed').Count + ' of ' + (Get-WindowsCapability -Online -Name 'Rsat*').Count
+" --query "value[0].message" -o tsv | tail -30
