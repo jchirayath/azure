@@ -303,6 +303,12 @@ az functionapp config appsettings set -g rg-platform -n aspl --settings \
 - **External Guacamole DB** (GearHost) drops idle connections — mitigated by the keepalive.
 - **Kibana/Prometheus** have no native auth — gated by Azure AD (oauth2-proxy) instead.
 - Per-service metric exporters (mysqld/nginx) and Splunk apps are not installed (base config only).
+- **Grafana is installed unpinned** (apt.grafana.com stable). On the 2026-11-29 rebuild 13.3.2
+  crash-looped from first boot (`Datasource provisioning error: NOT NULL constraint failed:
+  data_keys.id`; a known 13.3.x failure on a DB first written by another run/version). Recovery:
+  stop grafana-server, move `/var/lib/grafana/grafana.db` aside, start it (fresh DB), reset the
+  admin password from `grafanaAdminPassword`, re-run `modules/62-monitoring.sh` for the
+  dashboard. If it recurs on a clean build, pin the last good version in `60-elk.sh`.
 
 ---
 
