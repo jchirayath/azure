@@ -78,18 +78,20 @@ put_rc=$?
 rm -f "$TMP/body.json"
 [ "$put_rc" -eq 0 ] || { echo "## RemoteHound: could not create the run command on $VM" >&2; exit 1; }
 
-ST=""
+# The PUT returns while the command is still Pending, so poll its instance view.
+# ARM GET with $expand, not `az vm run-command show` (az 2.84 rejects -n there,
+# which left the state empty and reported a successful enrolment as failed).
+RC_URL="https://management.azure.com${VM_ID}/runCommands/${RC_NAME}?api-version=2023-09-01&\$expand=instanceView"
+ST=""; RC=""; IV=""
 for _ in $(seq 1 60); do   # up to 15 min
-  ST="$(az vm run-command show -g "$RG" --vm-name "$VM" -n "$RC_NAME" --instance-view \
-    --query 'instanceView.executionState' -o tsv 2>/dev/null)"
+  IV="$(az rest --method get --url "$RC_URL" --query 'properties.instanceView' -o json 2>/dev/null)" || IV=""
+  ST="$(printf '%s' "$IV" | jq -r '.executionState // empty' 2>/dev/null)"
   case "$ST" in Succeeded|Failed|TimedOut|Canceled) break ;; esac
   sleep 15
 done
-RC="$(az vm run-command show -g "$RG" --vm-name "$VM" -n "$RC_NAME" --instance-view \
-  --query 'instanceView.exitCode' -o tsv 2>/dev/null)"
+RC="$(printf '%s' "$IV" | jq -r '.exitCode // empty' 2>/dev/null)"
 # The script never prints the code; drop any line that looks like one regardless.
-az vm run-command show -g "$RG" --vm-name "$VM" -n "$RC_NAME" --instance-view \
-  --query '[instanceView.output, instanceView.error]' -o tsv 2>/dev/null | grep -v 'rhp_' | tail -25
+printf '%s' "$IV" | jq -r '.output // empty, .error // empty' 2>/dev/null | grep -v 'rhp_' | tail -25
 
 case "$RC" in
   0) echo "## RemoteHound: $VM enrolled and connected."; exit 0 ;;
