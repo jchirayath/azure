@@ -63,7 +63,8 @@ az role assignment create --assignee-object-id "$FUNC_MI" --assignee-principal-t
   --role "Key Vault Secrets User" \
   --scope "/subscriptions/$SUB_ID/resourceGroups/$VM_RESOURCE_GROUP/providers/Microsoft.KeyVault/vaults/$KV_NAME" \
   -o none 2>/dev/null || true
-# The AVD local-admin password lives in AVD's own vault (../platform/README.md).
+# The AVD local-admin password and the RemoteHound provisioning code (AVD_RH_SECRET) live in
+# AVD's own vault (../platform/README.md). Vault-scope Secrets User covers both.
 if [[ -n "${AVD_RG:-}" && -n "${AVD_KV_NAME:-}" ]]; then
   az role assignment create --assignee-object-id "$FUNC_MI" --assignee-principal-type ServicePrincipal \
     --role "Key Vault Secrets User" \
@@ -120,7 +121,7 @@ az functionapp config appsettings set -g "$PLATFORM_RG" -n "$FUNCTION_APP" --set
   AVD_RG="${AVD_RG:-}" AVD_HOSTPOOL="${AVD_HOSTPOOL:-}" AVD_WORKSPACE="${AVD_WORKSPACE:-}" \
   AVD_VM_PREFIX="${AVD_VM_PREFIX:-avdh}" AVD_VM_SIZE="${AVD_VM_SIZE:-Standard_D4ds_v4}" \
   AVD_ADMIN_USER="${AVD_ADMIN_USER:-avdadmin}" AVD_ADMIN_SECRET="${AVD_ADMIN_SECRET:-avdAdminPassword}" \
-  AVD_KV_NAME="${AVD_KV_NAME:-}" AXA_TOOLS="$AXA_TOOLS" \
+  AVD_KV_NAME="${AVD_KV_NAME:-}" AVD_RH_SECRET="${AVD_RH_SECRET:-rhProvisionCodeAvd}" AXA_TOOLS="$AXA_TOOLS" \
   AVD_IDLE_MINUTES="${AVD_IDLE_MINUTES:-30}" \
   PODCAST_RG="${PODCAST_RG:-}" PODCAST_VM="${PODCAST_VM:-podcast}" \
   PODCAST_DOMAIN="${PODCAST_DOMAIN:-}" PODCAST_FEED="${PODCAST_FEED:-}" -o none

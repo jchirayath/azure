@@ -10,6 +10,7 @@ Config comes from App Settings (environment variables) — see 3-provision-porta
 """
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -226,11 +227,28 @@ AVD_ADMIN_SECRET = os.environ.get("AVD_ADMIN_SECRET", "avdAdminPassword")
 # AVD's own vault (../platform/README.md); falls back to the axa vault for a portal
 # provisioned before the 2026-11-29 split.
 AVD_KV_NAME = os.environ.get("AVD_KV_NAME") or KV_NAME  # nosemgrep: std.py.environ -- this module is the portal's settings module (Function app settings, as every line above)
+# RemoteHound provisioning code for new session hosts, in AVD_KV_NAME (empty = never enrol).
+AVD_RH_SECRET = os.environ.get("AVD_RH_SECRET", "rhProvisionCodeAvd")  # nosemgrep: std.py.environ -- settings module, as above
+_RH_CODE = re.compile(r"rhp_[a-hjkmnp-z2-9]{32}")
 
 
 def _avd_admin_password():
     kc = SecretClient(vault_url=f"https://{AVD_KV_NAME}.vault.azure.net/", credential=_cred)
     return kc.get_secret(AVD_ADMIN_SECRET).value
+
+
+def _avd_rh_code():
+    """RemoteHound provisioning code for a new session host, or "" when the secret is
+    absent, unreadable or not a provisioning code — the deploy then skips enrolment
+    (never fails). The value is never logged or returned to the browser."""
+    if not AVD_RH_SECRET:
+        return ""
+    try:
+        kc = SecretClient(vault_url=f"https://{AVD_KV_NAME}.vault.azure.net/", credential=_cred)
+        code = (kc.get_secret(AVD_RH_SECRET).value or "").strip()
+    except Exception:  # noqa: BLE001 — not created yet / no access: deploy without enrolment
+        return ""
+    return code if _RH_CODE.fullmatch(code) else ""
 
 
 def _avd_pw_or_none():
@@ -374,20 +392,28 @@ def avd_deploy():
     host = AVD_VM_PREFIX + os.urandom(3).hex()  # unique => no AAD device-name collision
     pw = _avd_admin_password()
     token = _avd_token()
+    rh_code = _avd_rh_code()
     template = json.loads((Path(__file__).parent / "avd-sessionhost.json").read_text())
     subnet = (f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/{AVD_RG}"
               f"/providers/Microsoft.Network/virtualNetworks/avd-vnet/subnets/hosts")
+    params = {
+        "location": {"value": LOCATION}, "shName": {"value": host},
+        "vmSize": {"value": AVD_VM_SIZE}, "adminUser": {"value": AVD_ADMIN_USER},
+        "adminPassword": {"value": pw}, "subnetId": {"value": subnet},
+        "registrationToken": {"value": token}}
+    if rh_code:
+        # secureString: the CustomScript's protectedSettings enrols the host in
+        # RemoteHound after the AVD agent (../CreateAvdAzure/infra/sessionhost.bicep).
+        params["rhProvisionCode"] = {"value": rh_code}
     _arm("PUT", f"/subscriptions/{SUBSCRIPTION_ID}/resourcegroups/{AVD_RG}", {"location": LOCATION})
     _arm("PUT",
          f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/{AVD_RG}"
          f"/providers/Microsoft.Resources/deployments/avd-host-{host}",
-         {"properties": {"mode": "Incremental", "template": template, "parameters": {
-             "location": {"value": LOCATION}, "shName": {"value": host},
-             "vmSize": {"value": AVD_VM_SIZE}, "adminUser": {"value": AVD_ADMIN_USER},
-             "adminPassword": {"value": pw}, "subnetId": {"value": subnet},
-             "registrationToken": {"value": token}}}})
-    return {"state": "deploying", "vm": host,
-            "message": f"AVD session host {host} deploying + registering (~8-12 min)."}
+         {"properties": {"mode": "Incremental", "template": template, "parameters": params}})
+    rh_note = (" Enrols in RemoteHound after the agent." if rh_code else
+               f" RemoteHound enrolment skipped (no {AVD_RH_SECRET} in {AVD_KV_NAME}).")
+    return {"state": "deploying", "vm": host, "remotehound": "enrolling" if rh_code else "skipped",
+            "message": f"AVD session host {host} deploying + registering (~8-12 min).{rh_note}"}
 
 
 def avd_destroy():

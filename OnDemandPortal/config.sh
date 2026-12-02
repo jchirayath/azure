@@ -93,3 +93,6 @@ AVD_ADMIN_USER="${AVD_ADMIN_USER:-avdadmin}"
 AVD_ADMIN_SECRET="${AVD_ADMIN_SECRET:-avdAdminPassword}"
 AVD_KV_NAME="${AVD_KV_NAME:-kv-avd-462731}"   # AVD's own vault (../CreateAvdAzure/config.sh KEY_VAULT_NAME)
 AVD_IDLE_MINUTES="${AVD_IDLE_MINUTES:-30}"   # auto-deallocate host after N min with no Active sessions
+# RemoteHound provisioning code in AVD_KV_NAME; a portal Deploy enrols the new host with it
+# (absent secret = deploy without enrolment). README "RemoteHound enrolment".
+AVD_RH_SECRET="${AVD_RH_SECRET:-rhProvisionCodeAvd}"
