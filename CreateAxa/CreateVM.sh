@@ -215,6 +215,17 @@ az vm restart --resource-group $VM_RESOURCE_GROUP --name $VM_HOSTNAME
 echo "## Waiting for the VM to reboot"
 az vm wait --resource-group $VM_RESOURCE_GROUP --name $VM_HOSTNAME --updated
 
+# Enrol the VM in RemoteHound (after SetUpHost.sh + reboot, so it reports its final
+# hostname). Provisioning code from Key Vault via a protected run-command parameter;
+# skipped when the secret is absent, and never fails the build.
+if [ "${SCRIPT_REMOTEHOUND_ENROL:-FALSE}" = "TRUE" ]; then
+    echo "## Enrolling the VM in RemoteHound"
+    ./remotehound-enrol.sh "$VM_RESOURCE_GROUP" "$VM_HOSTNAME" "$KEYVAULT_NAME" \
+        || echo "## WARNING: RemoteHound enrolment did not complete (re-run ./remotehound-enrol.sh $VM_RESOURCE_GROUP $VM_HOSTNAME $KEYVAULT_NAME)"
+else
+    echo "## Skipping RemoteHound enrolment"
+fi
+
 # Install and run FirewallInstall.sh on the VM
 if [ $SCRIPT_FIREWALL_INSTALL = "TRUE" ]; then
     echo "## Installing FirewallInstall.sh"
