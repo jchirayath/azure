@@ -131,7 +131,16 @@ for i in $(seq 1 20); do
   sleep 15
 done
 
-# ---- 12. Admin toolset (Chocolatey packages + RSAT) -------------------------
+# ---- 12. RemoteHound enrolment (provisioning code from Key Vault) -------------
+# Managed run command with the code as a protected parameter (remotehound.sh).
+# Skipped with a message when $KEY_VAULT_NAME has no $RH_SECRET_NAME; a failure
+# only warns — it never fails the deploy.
+if [[ "${AVD_RH_ENROL}" == "true" ]]; then
+  [[ "$ST" == "Available" ]] || warn "session host not Available yet (status=$ST) — enrolling in RemoteHound anyway"
+  ./remotehound.sh "$SH_NAME" || warn "RemoteHound enrolment did not complete (re-run ./remotehound.sh $SH_NAME)"
+fi
+
+# ---- 13. Admin toolset (Chocolatey packages + RSAT) -------------------------
 if [[ "${AVD_INSTALL_SOFTWARE}" == "true" ]]; then
   ./software.sh "$SH_NAME" || log "WARNING: software.sh reported a problem (re-run ./software.sh)"
 fi

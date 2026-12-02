@@ -25,7 +25,8 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
 | `config.sh` | names, region, pool type, image, sizes, assigned principal, agent URLs |
 | `deploy.sh` | foundation (RG/network/host pool/app group/workspace/roles) + session host + register + wait Available |
 | `destroy.sh` | unregister + delete session host VM/NIC/disk (`--all` deletes the RG) |
-| `infra/sessionhost.bicep` | VM + AAD-join + (optional) CustomScript agent install |
+| `infra/sessionhost.bicep` | VM + AAD-join + (optional) CustomScript agent install + (optional) RemoteHound enrol (`rhProvisionCode`) |
+| `remotehound.sh` / `remotehound-enrol.ps1` | RemoteHound enrolment: managed run command, code as protected parameter `RhCode` (README "RemoteHound enrolment") |
 
 ## Connect prerequisites (all set by deploy.sh)
 1. **Desktop Virtualization User** on the app group (to see/launch the desktop).
@@ -41,7 +42,9 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
 - **Idle auto-stop**: the `scheduler` timer calls `run_avd_idle()` — deallocates after
   `AVD_IDLE_MINUTES` (30) with no **Active** sessions (tag `avdIdleSince`).
 - MI roles on `rg-avd`: Virtual Machine Contributor + Desktop Virtualization Reader.
-- App settings: `AVD_RG/AVD_VM_PREFIX/AVD_HOSTPOOL/AVD_WORKSPACE/AVD_VM_SIZE/AVD_ADMIN_USER/AVD_ADMIN_SECRET/AVD_IDLE_MINUTES`.
+- App settings: `AVD_RG/AVD_VM_PREFIX/AVD_HOSTPOOL/AVD_WORKSPACE/AVD_VM_SIZE/AVD_ADMIN_USER/AVD_ADMIN_SECRET/AVD_IDLE_MINUTES/AVD_RH_SECRET`.
+- `avd_deploy()` also reads `AVD_RH_SECRET` (`rhProvisionCodeAvd`) from `AVD_KV_NAME` and, when it
+  is a valid `rhp_` code, passes it as `rhProvisionCode`; absent → deploys without enrolment.
 
 ## GOTCHAS
 - **Stale AAD device object on redeploy (error `0x801c0083`, "hostnames already exists")**:
@@ -81,5 +84,13 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
   local-admin password reset through the VMAccess extension (`enablevmaccess`) on
   2026-11-22. That is not in git; if it set a value other than the vaulted one, the portal
   shows a stale password. A redeploy uses the vaulted value again.
-- **RemoteHound**: the host was enrolled by hand (device `avdh05f627`); no script installs
-  the client. A new host (new random name) needs the current enrolment one-liner run on it.
+- **RemoteHound**: new hosts enrol themselves with the provisioning code `rhProvisionCodeAvd`
+  (also in `kv-avd-462731`): `deploy.sh` step 12 → `remotehound.sh` (managed run command,
+  protected parameter, deleted afterwards); portal Deploy → the bicep CustomScript. Absent
+  secret → skipped. The old host `avdh05f627` was enrolled by hand with a one-time code;
+  delete its entry in RemoteHound by hand once it is rebuilt.
+- **RemoteHound Replace never matches AVD rebuilds**: it matches hostname + OS, and every
+  deploy has a new random computer name. Each rebuild leaves the previous host's offline
+  entry; delete it in RemoteHound → Devices. Never pass the code through
+  `az vm run-command invoke --scripts` (Azure keeps that script in clear) or `--protected-parameters`
+  on the az command line (visible in `ps`): build the body file with jq from the environment.
