@@ -87,7 +87,9 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
 - **RemoteHound**: new hosts enrol themselves with the provisioning code `rhProvisionCodeAvd`
   (also in `kv-avd-462731`): `deploy.sh` step 12 → `remotehound.sh` (managed run command,
   protected parameter, deleted afterwards); portal Deploy → the bicep CustomScript. Absent
-  secret → skipped. The old host `avdh05f627` was enrolled by hand with a one-time code;
+  secret → skipped. The code is set to keep only the newest N hosts (RemoteHound 0.5.1), so
+  each rebuild deletes the previous offline host's entry; hostname replace never matches
+  (new `avdh<hex>` name per deploy). The old host `avdh05f627` was enrolled by hand with a one-time code;
   delete its entry in RemoteHound by hand once it is rebuilt.
 - **RemoteHound Replace never matches AVD rebuilds**: it matches hostname + OS, and every
   deploy has a new random computer name. Each rebuild leaves the previous host's offline

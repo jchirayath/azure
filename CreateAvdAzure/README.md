@@ -51,8 +51,10 @@ one-time code after a rebuild.
 
 **Create the code** in RemoteHound: **Enroll → Connection type → Provisioning: reusable, for
 build scripts**. Label `AVD session hosts`, group **Lab**, machine type **Windows**,
-enrolments allowed **20**, valid for **365** days, device tasks allowed **Catalog**, **Replace
-the old entry of a rebuilt machine** on. The code (`rhp_…`) is shown once. Store it without
+enrolments allowed **100**, valid for **365** days, device tasks allowed **Catalog**, **Keep only
+the newest machines** = the number of session hosts in the pool (**1** for the personal pool;
+needs RemoteHound 0.5.1). *Replace the old entry of a rebuilt machine* can stay off: it never
+matches here (see Limits). The code (`rhp_…`) is shown once. Store it without
 echoing it (`--file` keeps it off the command line; `--query name` stops az printing it back):
 
 ```bash
@@ -68,12 +70,15 @@ enrolled stay. **If the code leaks:** revoke it in RemoteHound at once, then che
 machines you did not expect. To stop builds trying, `az keyvault secret delete` the secret.
 
 **Limits to know:**
-- **Replace does not help here.** RemoteHound matches a rebuilt machine by hostname + OS, and
-  every deploy gets a new computer name (`avdh<6 hex>`, the Azure AD device workaround). So
-  each rebuild leaves the previous host's offline entry behind: delete it in RemoteHound →
-  Devices after a rebuild. Each deploy uses one enrolment (20 a year at the settings above).
+- **Replace does not help here; keep-newest does.** RemoteHound's *replace* matches a rebuilt
+  machine by hostname + OS, and every deploy gets a new computer name (`avdh<6 hex>`, the
+  Azure AD device workaround). With **Keep only the newest machines** set, each enrolment
+  deletes this code's older hosts beyond N instead — only ones that are offline, not
+  disabled, and not seen in the last 15 minutes (so a host deleted or deallocated just before
+  the rebuild stays until the next enrolment). Each deletion is audited and listed in the
+  new-device e-mail. Each deploy uses one enrolment (100 at the settings above).
 - **First rebuild after this change:** hosts enrolled earlier by hand with a one-time code
-  (`avdh05f627`) are never replaced by a provisioning code. Delete those entries by hand once.
+  (`avdh05f627`) are never replaced or trimmed by a provisioning code. Delete those entries by hand once.
 - `kv-avd-462731` dies with rg-avd (`destroy.sh --all`) and comes back, secrets included, when
   `deploy.sh` recovers it. If it was purged, create and store a new code (revoke the old).
 
