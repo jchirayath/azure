@@ -11,11 +11,11 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
   (no public IP — AVD uses **reverse connect**, zero inbound). The **session host VM**
   (`avdh<6 hex>`, Win11 24H2 multi-session, TrustedLaunch, **Azure AD-joined**, Standard SSD) is the
   deploy/destroy target.
-- **Agent registration** uses a fresh host-pool **registration token**, applied two ways
-  (both proven):
-  - `deploy.sh` → installs the AVD Agent + BootLoader via **run-command** after the VM is up.
-  - Portal **Deploy** → the `infra/sessionhost.bicep` **managed run command** `avd-agent` installs
-    them during provisioning (param `registrationToken`), so it's one non-blocking ARM deploy.
+- **Agent registration** uses a fresh host-pool **registration token**. `deploy.sh` and the portal
+  both deploy `infra/sessionhost.bicep`, whose **managed run command** `avd-agent` installs the AVD
+  Agent + BootLoader during provisioning. The deployment fails when the host does not register.
+- **Secrets on the host** (the token and the RemoteHound code) travel as **custom data**, which the
+  scripts delete. Never pass them as run-command parameters (see GOTCHAS).
 - **Connect**: AVD web client `https://client.wvd.microsoft.com/arm/webclient/index.html`,
   sign in with the assigned AAD user. No inbound RDP port.
 
@@ -26,7 +26,7 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
 | `deploy.sh` | foundation (RG/network/host pool/app group/workspace/roles) + session host + register + wait Available |
 | `destroy.sh` | unregister + delete session host VM/NIC/disk (`--all` deletes the RG) |
 | `infra/sessionhost.bicep` | VM + AAD-join + (optional) run command `avd-agent` (`avd-agent-install.ps1`) + (optional) RemoteHound enrol (`rhProvisionCode`) |
-| `remotehound.sh` / `remotehound-enrol.ps1` | RemoteHound enrolment: managed run command, code as protected parameter `RhCode` (README "RemoteHound enrolment") |
+| `remotehound.sh` / `remotehound-enrol.ps1` | RemoteHound enrolment: enrolment of a running host, code encrypted to a one-time key from `remotehound-key.ps1` (README "RemoteHound enrolment") |
 
 ## Connect prerequisites (all set by deploy.sh)
 1. **Desktop Virtualization User** on the app group (to see/launch the desktop).
@@ -75,8 +75,12 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
 - **Defender kills inline install commands** (`Behavior:Win32/Powessere.I`, seen 2026-12-02 on
   `avdh2c09f4`): the portal used a CustomScript with one long `powershell -Command "download; install;
   irm … | iex"`. Defender stopped it after a second and the extension still reported success, so the
-  host never registered. Run scripts as files through managed run commands, with secrets as protected
-  parameters. Do not add Defender exclusions.
+  host never registered. Run scripts as files through managed run commands. Do not add Defender exclusions.
+- **Protected run-command parameters are not secret on Windows** (found 2026-12-02 on `avdha40b3f`): the
+  handler puts them on PowerShell's command line, which Windows writes to the `Windows PowerShell` log
+  (400/403/600), and script text goes to 4104. Every signed-in user can read both. RemoteHound's `/e`
+  script also has the code filled in, so `remotehound-enrol.ps1` swaps it for `$env:` before running it.
+  A managed identity with Key Vault access would be worse: any process on the host could use it.
 - **AVD metadata region** must support AVD (host pool/app group/workspace) — `westus3` works.
 - **Portal MI can't assign RBAC** (only Contributor) → user login role is granted at RG scope
   by `deploy.sh`/an admin, not by the portal at deploy time.
@@ -97,8 +101,8 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
   2026-11-22. That is not in git; if it set a value other than the vaulted one, the portal
   shows a stale password. A redeploy uses the vaulted value again.
 - **RemoteHound**: new hosts enrol themselves with the provisioning code `rhProvisionCodeAvd`
-  (also in `kv-avd-462731`): `deploy.sh` step 12 → `remotehound.sh` (managed run command,
-  protected parameter, deleted afterwards); portal Deploy → the bicep run command `rh-enrol`. Absent
+  (also in `kv-avd-462731`): the bicep run command `rh-enrol`, for `deploy.sh` and the portal;
+  `remotehound.sh` enrols a running host by hand. Absent
   secret → skipped. The code is set to keep only the newest N hosts (RemoteHound 0.5.1), so
   each rebuild deletes the previous offline host's entry; hostname replace never matches
   (new `avdh<hex>` name per deploy). The old host `avdh05f627` was enrolled by hand with a one-time code;
@@ -106,5 +110,4 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
 - **RemoteHound Replace never matches AVD rebuilds**: it matches hostname + OS, and every
   deploy has a new random computer name. Each rebuild leaves the previous host's offline
   entry; delete it in RemoteHound → Devices. Never pass the code through
-  `az vm run-command invoke --scripts` (Azure keeps that script in clear) or `--protected-parameters`
-  on the az command line (visible in `ps`): build the body file with jq from the environment.
+  `az vm run-command invoke --scripts` (Azure keeps that script in clear) or any run-command parameter.

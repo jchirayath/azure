@@ -5,15 +5,15 @@
 #   ./remotehound.sh              # the host found in rg-avd (prefix SH_PREFIX)
 #   ./remotehound.sh avdh2ad6b0   # a specific host
 #
-# deploy.sh calls this after the host reports Available. A portal Deploy enrols
-# through the bicep's own rh-enrol run command (see README "RemoteHound enrolment").
+# For a host that is already running. New hosts enrol during the deployment
+# (infra/sessionhost.bicep); deploy.sh calls this only when that did not work.
 #
-# The provisioning code is read from Key Vault ($KEY_VAULT_NAME / $RH_SECRET_NAME)
-# and handed to remotehound-enrol.ps1 as a PROTECTED parameter of a MANAGED run
-# command (Microsoft.Compute/virtualMachines/runCommands), created with `az rest`
-# from a 0600 temp file so the code is never on a command line (ps), in a log, or
-# in a plain `az vm run-command invoke` script (which Azure keeps in clear). The
-# run command is deleted afterwards, which removes the stored protected value.
+# The provisioning code is read from Key Vault ($KEY_VAULT_NAME / $RH_SECRET_NAME) and
+# must not reach the host in clear: Windows logs PowerShell's command line, PROTECTED
+# run-command parameters included, where every signed-in user can read it. So the host
+# first makes a one-time key (remotehound-key.ps1), the code is encrypted to it here, and
+# remotehound-enrol.ps1 decrypts it and deletes the key. The code is never on a command
+# line here either (ps), and both run commands are deleted afterwards.
 #
 # Exit: 0 enrolled or skipped (no secret), 2 enrolled but not online yet, 1 failed.
 # Never prints the code; do not run it with `bash -x`.
@@ -25,6 +25,7 @@ log() { printf '\033[0;34m==>\033[0m %s\n' "$*"; }
 ok()  { printf '\033[0;32m  \xe2\x9c\x93\033[0m %s\n' "$*"; }
 warn(){ printf '\033[0;33m  ! %s\033[0m\n' "$*" >&2; }
 command -v jq >/dev/null || { warn "jq not found (needed to build the run-command body)"; exit 1; }
+command -v openssl >/dev/null || { warn "openssl not found (needed to encrypt the code)"; exit 1; }
 az account set --subscription "$AZURE_SUBSCRIPTION" || exit 1
 
 HOST="${1:-$(az vm list -g "$AVD_RG" --query "[?starts_with(name,'${SH_PREFIX}')].name | [0]" -o tsv)}"
@@ -44,12 +45,14 @@ if [[ ! "$RH_CODE" =~ ^rhp_[a-hjkmnp-z2-9]{32}$ ]]; then
 fi
 
 RC_NAME="rh-enrol"
-umask 077   # the run-command body (holds the code) is private to this user
+KEY_NAME="rh-enrol-key"
+umask 077
 TMP="$(mktemp -d)"
 cleanup() {
   unset RH_CODE
   rm -rf "$TMP"
   az vm run-command delete -g "$AVD_RG" --vm-name "$HOST" -n "$RC_NAME" --yes -o none 2>/dev/null || true
+  az vm run-command delete -g "$AVD_RG" --vm-name "$HOST" -n "$KEY_NAME" --yes -o none 2>/dev/null || true
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
@@ -62,39 +65,50 @@ az tag update --resource-id "$VM_ID" --operation Merge \
   || warn "could not hold the idle auto-stop"
 az vm start -g "$AVD_RG" -n "$HOST" -o none || { warn "could not start $HOST"; exit 1; }
 
-# ---- Managed run command with the code as a protected parameter -------------
-# jq reads the code from its environment (not argv); the body file is 0600 in a
-# 0700 directory and removed as soon as the PUT returns.
-log "RemoteHound: enrolling $HOST via $RH_SERVER_URL (managed run command, protected parameter)..."
-RH_CODE="$RH_CODE" jq -n --rawfile script remotehound-enrol.ps1 --arg loc "$LOC" --arg server "$RH_SERVER_URL" '{
+# ---- Run commands ------------------------------------------------------------
+# The PUT returns while the command is still Pending, so poll its instance view.
+# ARM GET with $expand, not `az vm run-command show` (az 2.84 rejects -n there,
+# which left the state empty and reported a successful enrolment as failed).
+run_on_host() {  # name, body file -> sets IV and ST
+  local url="https://management.azure.com${VM_ID}/runCommands/$1?api-version=2023-09-01"
+  IV=""; ST=""
+  az rest --method put --url "$url" --body "@$2" -o none || return 1
+  for _ in $(seq 1 90); do   # up to 15 min
+    IV="$(az rest --method get --url "$url&\$expand=instanceView" --query 'properties.instanceView' -o json 2>/dev/null)" || IV=""
+    ST="$(printf '%s' "$IV" | jq -r '.executionState // empty' 2>/dev/null)"
+    case "$ST" in Succeeded|Failed|TimedOut|Canceled) return 0 ;; esac
+    sleep 10
+  done
+}
+
+# An rh-enrol left by the deployment has the same name: start clean.
+az vm run-command delete -g "$AVD_RG" --vm-name "$HOST" -n "$RC_NAME" --yes -o none 2>/dev/null || true
+log "RemoteHound: asking $HOST for a one-time key..."
+jq -n --rawfile script remotehound-key.ps1 --arg loc "$LOC" '{ location: $loc, properties: {
+  source: { script: $script }, asyncExecution: false, timeoutInSeconds: 300 } }' > "$TMP/key.json" || exit 1
+run_on_host "$KEY_NAME" "$TMP/key.json" || { warn "RemoteHound: could not create the run command on $HOST"; exit 1; }
+read -r _ THUMB CERT < <(printf '%s' "$IV" | jq -r '.output // empty' | tr -d '\r' | grep '^CERT ')
+[[ "${THUMB:-}" =~ ^[0-9A-F]{40}$ && -n "${CERT:-}" ]] || {
+  printf '%s' "$IV" | jq -r '.error // empty' 2>/dev/null | head -5
+  warn "RemoteHound: $HOST did not return a key (state ${ST:-unknown})"; exit 1; }
+{ echo "-----BEGIN CERTIFICATE-----"; printf '%s\n' "$CERT" | fold -w 64; echo "-----END CERTIFICATE-----"; } > "$TMP/host.pem"
+ENC="$(printf '%s' "$RH_CODE" | openssl pkeyutl -encrypt -certin -inkey "$TMP/host.pem" \
+  -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 | openssl base64 -A)"
+unset RH_CODE
+[[ ${#ENC} -eq 344 ]] || { warn "RemoteHound: could not encrypt the code"; exit 1; }
+
+log "RemoteHound: enrolling $HOST via $RH_SERVER_URL (code encrypted to the host's key)..."
+jq -n --rawfile script remotehound-enrol.ps1 --arg loc "$LOC" --arg server "$RH_SERVER_URL" --arg enc "$ENC" --arg thumb "$THUMB" '{
   location: $loc,
   properties: {
     source: { script: $script },
-    parameters: [ { name: "RhServer", value: $server } ],
-    protectedParameters: [ { name: "RhCode", value: env.RH_CODE } ],
+    parameters: [ { name: "RhServer", value: $server }, { name: "RhCodeEnc", value: $enc }, { name: "RhCertThumb", value: $thumb } ],
     asyncExecution: false,
     timeoutInSeconds: 900,
     treatFailureAsDeploymentFailure: false
   }
 }' > "$TMP/body.json" || exit 1
-unset RH_CODE
-az rest --method put --url "https://management.azure.com${VM_ID}/runCommands/${RC_NAME}?api-version=2023-09-01" \
-  --body "@$TMP/body.json" -o none
-put_rc=$?
-rm -f "$TMP/body.json"
-(( put_rc == 0 )) || { warn "RemoteHound: could not create the run command on $HOST"; exit 1; }
-
-# The PUT returns while the command is still Pending, so poll its instance view.
-# ARM GET with $expand, not `az vm run-command show` (az 2.84 rejects -n there,
-# which left the state empty and reported a successful enrolment as failed).
-RC_URL="https://management.azure.com${VM_ID}/runCommands/${RC_NAME}?api-version=2023-09-01&\$expand=instanceView"
-ST=""; RC=""; IV=""
-for _ in $(seq 1 60); do   # up to 15 min
-  IV="$(az rest --method get --url "$RC_URL" --query 'properties.instanceView' -o json 2>/dev/null)" || IV=""
-  ST="$(printf '%s' "$IV" | jq -r '.executionState // empty' 2>/dev/null)"
-  case "$ST" in Succeeded|Failed|TimedOut|Canceled) break ;; esac
-  sleep 15
-done
+run_on_host "$RC_NAME" "$TMP/body.json" || { warn "RemoteHound: could not create the run command on $HOST"; exit 1; }
 RC="$(printf '%s' "$IV" | jq -r '.exitCode // empty' 2>/dev/null)"
 # The script never prints the code; drop any line that looks like one regardless.
 printf '%s' "$IV" | jq -r '.output // empty, .error // empty' 2>/dev/null | grep -v 'rhp_' | tail -25

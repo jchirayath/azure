@@ -15,6 +15,7 @@ warn(){ printf '\033[0;33m  ! %s\033[0m\n' "$*"; }
 die() { printf '\033[0;31m\xe2\x9c\x97 %s\033[0m\n' "$*" >&2; exit 1; }
 
 command -v az >/dev/null || die "az CLI not found"
+command -v jq >/dev/null || die "jq not found"
 az account show >/dev/null 2>&1 || die "run: az login"
 az account set --subscription "$AZURE_SUBSCRIPTION"
 SUB="$(az account show --query id -o tsv)"
@@ -98,10 +99,34 @@ TOKEN="$(az desktopvirtualization hostpool retrieve-registration-token -g "$AVD_
 log "Compiling bicep + deploying session host $SH_NAME ($VM_SIZE)..."
 az bicep build --file infra/sessionhost.bicep --outfile infra/sessionhost.json >/dev/null 2>&1 || true
 IMG_PUB="${VM_IMAGE%%:*}"; rest="${VM_IMAGE#*:}"; IMG_OFFER="${rest%%:*}"; rest="${rest#*:}"; IMG_SKU="${rest%%:*}"
+# The secrets go in a private parameter file, never on a command line (ps). On the host
+# they travel as custom data, so they stay out of its event logs (see the bicep).
+RH_CODE=""
+if [[ "${AVD_RH_ENROL}" == "true" ]]; then
+  RH_CODE="$(az keyvault secret show --vault-name "$KEY_VAULT_NAME" --name "$RH_SECRET_NAME" --query value -o tsv 2>/dev/null)" || RH_CODE=""
+  if [[ ! "$RH_CODE" =~ ^rhp_[a-hjkmnp-z2-9]{32}$ ]]; then
+    warn "no usable provisioning code in $KEY_VAULT_NAME/$RH_SECRET_NAME — not enrolling in RemoteHound"
+    RH_CODE=""
+  fi
+fi
+RH_WANTED="${RH_CODE:+true}"
+SECRETS_DIR="$(mktemp -d)"   # 0700
+trap 'rm -rf "$SECRETS_DIR"' EXIT
+trap 'exit 130' INT TERM
+( umask 077; PW="$ADMIN_PW" TK="$TOKEN" RH="$RH_CODE" jq -n '{
+    adminPassword: {value: env.PW}, registrationToken: {value: env.TK}, rhProvisionCode: {value: env.RH}
+  }' > "$SECRETS_DIR/params.json" ) || die "could not write the parameter file (is jq installed?)"
+unset RH_CODE TOKEN
+HOST_OK=true
 az deployment group create -g "$AVD_RG" -n "avd-host-$SH_NAME" --template-file infra/sessionhost.bicep \
+  --parameters "@$SECRETS_DIR/params.json" \
   --parameters location="$AVD_REGION" shName="$SH_NAME" vmSize="$VM_SIZE" adminUser="$VM_ADMIN_USER" \
-    adminPassword="$ADMIN_PW" subnetId="$SUBNET_ID" imagePublisher="$IMG_PUB" imageOffer="$IMG_OFFER" imageSku="$IMG_SKU" \
-  -o none || die "session host deployment failed"
+    subnetId="$SUBNET_ID" imagePublisher="$IMG_PUB" imageOffer="$IMG_OFFER" imageSku="$IMG_SKU" \
+    agentUrl="$AVD_AGENT_URL" bootloaderUrl="$AVD_BOOTLOADER_URL" rhServerUrl="$RH_SERVER_URL" \
+  -o none || HOST_OK=false
+rm -rf "$SECRETS_DIR"
+VM_ID="$(az vm show -g "$AVD_RG" -n "$SH_NAME" --query id -o tsv 2>/dev/null)"
+[[ -n "$VM_ID" ]] || die "session host deployment failed"
 
 # ---- 9. VM sign-in role (AAD-joined needs Virtual Machine User Login) --------
 # Granted at the RG scope so it covers every (uniquely-named) session host that gets
@@ -110,7 +135,7 @@ log "Granting '$ASSIGN_PRINCIPAL' Virtual Machine User Login on $AVD_RG..."
 az role assignment create --assignee "$ASSIGN_PRINCIPAL" --role "Virtual Machine User Login" \
   --scope "/subscriptions/$SUB/resourceGroups/$AVD_RG" -o none 2>/dev/null || true
 
-# ---- 10. Install + register the AVD agent (run-command, fresh token) ---------
+# ---- 10. Check that the AVD agent registered (the template installed it) ------
 # The boot loader MSI starts the service, and the agent then registers by itself. Do
 # NOT restart it here: a restart in the middle of registering leaves an entry in the
 # pool that the host does not know about, and the agent stops for good with
@@ -135,17 +160,10 @@ Start-Service RDAgentBootLoader;
 $PS_WAIT_REG" --query "value[].message" -o tsv 2>&1 | grep -v -i registrationtoken | head -12
 }
 
-log "Installing + registering the AVD agent on $SH_NAME (this takes a few min)..."
-PS="\$ErrorActionPreference='Stop'; \$d=\"\$env:TEMP\\avd\"; New-Item -ItemType Directory -Force -Path \$d | Out-Null;
-Invoke-WebRequest -Uri '$AVD_AGENT_URL' -OutFile \"\$d\\agent.msi\" -UseBasicParsing;
-Invoke-WebRequest -Uri '$AVD_BOOTLOADER_URL' -OutFile \"\$d\\boot.msi\" -UseBasicParsing;
-Start-Process msiexec.exe -Wait -ArgumentList \"/i \`\"\$d\\agent.msi\`\" /quiet /norestart REGISTRATIONTOKEN=$TOKEN\";
-Start-Process msiexec.exe -Wait -ArgumentList \"/i \`\"\$d\\boot.msi\`\" /quiet /norestart\";
-$PS_WAIT_REG"
-OUT="$(az vm run-command invoke -g "$AVD_RG" -n "$SH_NAME" --command-id RunPowerShellScript \
-  --scripts "$PS" --query "value[].message" -o tsv 2>&1 | grep -v -i registrationtoken | head -12)"
-echo "$OUT"
-[[ "$OUT" == *"IsRegistered=1"* ]] || reregister_host
+# One field (output, exitCode) of a run command that the template ran on the host.
+rc_view() { az rest --method get --url "https://management.azure.com$VM_ID/runCommands/$1?api-version=2023-09-01&\$expand=instanceView" --query "properties.instanceView.$2" -o tsv 2>/dev/null; }
+rc_view avd-agent output | head -12
+[[ "$HOST_OK" == true ]] || reregister_host
 
 # ---- 11. Wait for the session host to report Available -----------------------
 log "Waiting for the session host to register (Available)..."
@@ -157,10 +175,12 @@ for i in $(seq 1 20); do
 done
 
 # ---- 12. RemoteHound enrolment (provisioning code from Key Vault) -------------
-# Managed run command with the code as a protected parameter (remotehound.sh).
-# Skipped with a message when $KEY_VAULT_NAME has no $RH_SECRET_NAME; a failure
-# only warns — it never fails the deploy.
-if [[ "${AVD_RH_ENROL}" == "true" ]]; then
+# The template already enrolled the host, unless the agent step failed first or the
+# enrolment did; then remotehound.sh tries again. A failure only warns.
+RH_RC="$(rc_view rh-enrol exitCode)"
+if [[ "$RH_WANTED" == "true" && "$HOST_OK" == true && ( "$RH_RC" == 0 || "$RH_RC" == 2 ) ]]; then
+  ok "RemoteHound: $SH_NAME enrolled."
+elif [[ "$RH_WANTED" == "true" ]]; then
   [[ "$ST" == "Available" ]] || warn "session host not Available (status=${ST:-none}) — enrolling in RemoteHound anyway, so you can reach it"
   ./remotehound.sh "$SH_NAME" || warn "RemoteHound enrolment did not complete (re-run ./remotehound.sh $SH_NAME)"
 fi

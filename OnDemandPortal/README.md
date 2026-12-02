@@ -164,8 +164,8 @@ Lab, built-in device tasks) without anyone pasting a code. `shared.avd_deploy()`
 provisioning code from **`kv-avd-462731` / `rhProvisionCodeAvd`** (app settings `AVD_KV_NAME`,
 `AVD_RH_SECRET`) with the Function's managed identity, the same way it reads
 `avdAdminPassword`, and passes it as the **secureString** parameter `rhProvisionCode` of
-`api/avd-sessionhost.json`. The managed run command `rh-enrol` (**protected parameter**) then enrols the
-host right after the AVD agent install. The code is never logged or returned to the browser.
+`api/avd-sessionhost.json`. The template hands it to the host as custom data, and the run
+command `rh-enrol` enrols the host right after the AVD agent install and deletes it. The code is never logged or returned to the browser.
 
 - **Secret absent, unreadable or not an `rhp_…` code:** the host deploys without enrolment and
   the Deploy message says "RemoteHound enrolment skipped". A failed enrolment is printed in the

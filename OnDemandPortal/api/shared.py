@@ -423,7 +423,7 @@ def avd_deploy():
         "adminPassword": {"value": pw}, "subnetId": {"value": subnet},
         "registrationToken": {"value": token}}
     if rh_code:
-        # secureString: a protected run-command parameter enrols the host in
+        # secureString: reaches the host as custom data; a run command enrols it in
         # RemoteHound after the AVD agent (../CreateAvdAzure/infra/sessionhost.bicep).
         params["rhProvisionCode"] = {"value": rh_code}
     _arm("PUT",
