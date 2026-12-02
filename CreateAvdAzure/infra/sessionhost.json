@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.43.8.12551",
-      "templateHash": "17477399770219175060"
+      "templateHash": "12761150631812214855"
     }
   },
   "parameters": {
@@ -70,7 +70,7 @@
     }
   },
   "variables": {
-    "avdInstallPs": "[format('New-Item -ItemType Directory -Force -Path C:\\AVDAgent | Out-Null; Invoke-WebRequest -Uri ''{0}'' -OutFile C:\\AVDAgent\\agent.msi -UseBasicParsing; Invoke-WebRequest -Uri ''{1}'' -OutFile C:\\AVDAgent\\boot.msi -UseBasicParsing; Start-Process msiexec.exe -Wait -ArgumentList ''/i C:\\AVDAgent\\agent.msi /quiet /norestart REGISTRATIONTOKEN={2}''; Start-Process msiexec.exe -Wait -ArgumentList ''/i C:\\AVDAgent\\boot.msi /quiet /norestart''; Start-Sleep 8; Restart-Service RDAgentBootLoader -ErrorAction SilentlyContinue', parameters('agentUrl'), parameters('bootloaderUrl'), parameters('registrationToken'))]",
+    "avdInstallPs": "[format('New-Item -ItemType Directory -Force -Path C:\\AVDAgent | Out-Null; Invoke-WebRequest -Uri ''{0}'' -OutFile C:\\AVDAgent\\agent.msi -UseBasicParsing; Invoke-WebRequest -Uri ''{1}'' -OutFile C:\\AVDAgent\\boot.msi -UseBasicParsing; Start-Process msiexec.exe -Wait -ArgumentList ''/i C:\\AVDAgent\\agent.msi /quiet /norestart REGISTRATIONTOKEN={2}''; Start-Process msiexec.exe -Wait -ArgumentList ''/i C:\\AVDAgent\\boot.msi /quiet /norestart''; for ($i = 0; $i -lt 60; $i++) {{ if ((Get-ItemProperty ''HKLM:\\SOFTWARE\\Microsoft\\RDInfraAgent'' -ErrorAction SilentlyContinue).IsRegistered -eq 1) {{ break }}; if ((Get-Service RDAgentBootLoader -ErrorAction SilentlyContinue).Status -eq ''Stopped'') {{ Start-Service RDAgentBootLoader -ErrorAction SilentlyContinue }}; Start-Sleep 5 }}', parameters('agentUrl'), parameters('bootloaderUrl'), parameters('registrationToken'))]",
     "rhEnrolPs": "[if(empty(parameters('rhProvisionCode')), '', format('; try {{ $env:RH_PROVISION_CODE = ''{0}''; $env:RH_TASKS = ''catalog''; $global:LASTEXITCODE = 0; irm -Headers @{{ ''X-RemoteHound-Code'' = $env:RH_PROVISION_CODE }} ''{1}/e'' -ErrorAction Stop | iex; Write-Output (''RemoteHound enrolment exit '' + $LASTEXITCODE) }} catch {{ Write-Output (''RemoteHound enrolment failed: '' + $_.Exception.Message) }} finally {{ Remove-Item Env:RH_PROVISION_CODE, Env:RH_TASKS -ErrorAction SilentlyContinue }}', parameters('rhProvisionCode'), parameters('rhServerUrl')))]",
     "avdInstallCmd": "[format('powershell -ExecutionPolicy Unrestricted -NoProfile -Command \"{0}{1}\"', variables('avdInstallPs'), variables('rhEnrolPs'))]"
   },

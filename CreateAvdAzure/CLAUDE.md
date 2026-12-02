@@ -54,6 +54,12 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
   name per deploy** (`SH_NAME=avdh$(openssl rand -hex 3)`; the portal generates `avdh<rand>`
   and discovers the current host by prefix). Old device objects linger harmlessly; an admin
   can prune them in Entra ID → Devices.
+- **NAME_ALREADY_REGISTERED** (host stays `Unavailable`, `RDAgentBootLoader` stopped,
+  `IsRegistered` not set; seen 2026-12-02): the agent was interrupted while registering, most
+  likely by the `Restart-Service` that used to run 8 s after the install. Never restart the
+  agent during install; wait for `IsRegistered=1`. `deploy.sh` (`reregister_host`) repairs it
+  once by deleting the pool entry and registering again, and exits 1 if the host never becomes
+  Available. The portal Deploy waits too, but does not repair.
 - **EXPIRED_MACHINE_TOKEN**: a session host off longer than its token lifetime won't start
   the agent (`RDAgentBootLoader` starts then stops). Fix = re-register with a fresh token.
   The idle auto-stop keeps it cycling so it won't sit off for months.

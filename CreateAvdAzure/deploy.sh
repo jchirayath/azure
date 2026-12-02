@@ -111,16 +111,41 @@ az role assignment create --assignee "$ASSIGN_PRINCIPAL" --role "Virtual Machine
   --scope "/subscriptions/$SUB/resourceGroups/$AVD_RG" -o none 2>/dev/null || true
 
 # ---- 10. Install + register the AVD agent (run-command, fresh token) ---------
+# The boot loader MSI starts the service, and the agent then registers by itself. Do
+# NOT restart it here: a restart in the middle of registering leaves an entry in the
+# pool that the host does not know about, and the agent stops for good with
+# NAME_ALREADY_REGISTERED. Wait for IsRegistered instead (up to 5 min).
+PS_WAIT_REG="\$k='HKLM:\\SOFTWARE\\Microsoft\\RDInfraAgent';
+for (\$i=0; \$i -lt 60; \$i++) {
+  if ((Get-ItemProperty \$k -ErrorAction SilentlyContinue).IsRegistered -eq 1) { break }
+  if ((Get-Service RDAgentBootLoader -ErrorAction SilentlyContinue).Status -eq 'Stopped') { Start-Service RDAgentBootLoader -ErrorAction SilentlyContinue }
+  Start-Sleep 5
+}
+Write-Output ('IsRegistered=' + [int](Get-ItemProperty \$k -ErrorAction SilentlyContinue).IsRegistered + ' RDAgentBootLoader=' + (Get-Service RDAgentBootLoader -ErrorAction SilentlyContinue).Status)"
+
+# Repair a half-made registration: drop the pool entry, then register again. The agent
+# keeps its token in the registry until it has registered, so none is sent here.
+reregister_host() {
+  warn "the AVD agent on $SH_NAME did not register — removing its pool entry and registering again"
+  az rest --method delete --url "https://management.azure.com$HP_ID/sessionHosts/${SH_NAME}?api-version=2022-09-09" -o none 2>/dev/null || true
+  az vm run-command invoke -g "$AVD_RG" -n "$SH_NAME" --command-id RunPowerShellScript --scripts \
+    "Stop-Service RDAgentBootLoader -Force -ErrorAction SilentlyContinue;
+Set-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\RDInfraAgent' -Name IsRegistered -Value 0 -Type DWord;
+Start-Service RDAgentBootLoader;
+$PS_WAIT_REG" --query "value[].message" -o tsv 2>&1 | grep -v -i registrationtoken | head -12
+}
+
 log "Installing + registering the AVD agent on $SH_NAME (this takes a few min)..."
 PS="\$ErrorActionPreference='Stop'; \$d=\"\$env:TEMP\\avd\"; New-Item -ItemType Directory -Force -Path \$d | Out-Null;
 Invoke-WebRequest -Uri '$AVD_AGENT_URL' -OutFile \"\$d\\agent.msi\" -UseBasicParsing;
 Invoke-WebRequest -Uri '$AVD_BOOTLOADER_URL' -OutFile \"\$d\\boot.msi\" -UseBasicParsing;
 Start-Process msiexec.exe -Wait -ArgumentList \"/i \`\"\$d\\agent.msi\`\" /quiet /norestart REGISTRATIONTOKEN=$TOKEN\";
 Start-Process msiexec.exe -Wait -ArgumentList \"/i \`\"\$d\\boot.msi\`\" /quiet /norestart\";
-Start-Sleep 8; Restart-Service RDAgentBootLoader -ErrorAction SilentlyContinue;
-(Get-Service RDAgentBootLoader,RdAgent | Select-Object Name,Status | Format-Table -Auto | Out-String)"
-az vm run-command invoke -g "$AVD_RG" -n "$SH_NAME" --command-id RunPowerShellScript \
-  --scripts "$PS" --query "value[].message" -o tsv 2>&1 | grep -v -i registrationtoken | head -12
+$PS_WAIT_REG"
+OUT="$(az vm run-command invoke -g "$AVD_RG" -n "$SH_NAME" --command-id RunPowerShellScript \
+  --scripts "$PS" --query "value[].message" -o tsv 2>&1 | grep -v -i registrationtoken | head -12)"
+echo "$OUT"
+[[ "$OUT" == *"IsRegistered=1"* ]] || reregister_host
 
 # ---- 11. Wait for the session host to report Available -----------------------
 log "Waiting for the session host to register (Available)..."
@@ -136,9 +161,12 @@ done
 # Skipped with a message when $KEY_VAULT_NAME has no $RH_SECRET_NAME; a failure
 # only warns — it never fails the deploy.
 if [[ "${AVD_RH_ENROL}" == "true" ]]; then
-  [[ "$ST" == "Available" ]] || warn "session host not Available yet (status=$ST) — enrolling in RemoteHound anyway"
+  [[ "$ST" == "Available" ]] || warn "session host not Available (status=${ST:-none}) — enrolling in RemoteHound anyway, so you can reach it"
   ./remotehound.sh "$SH_NAME" || warn "RemoteHound enrolment did not complete (re-run ./remotehound.sh $SH_NAME)"
 fi
+
+# A host that never became Available cannot serve desktops: stop here, loudly.
+[[ "$ST" == "Available" ]] || die "$SH_NAME never became Available in $HOSTPOOL (status=${ST:-none}). The VM is still there: see CLAUDE.md gotchas, or ./destroy.sh and ./deploy.sh again."
 
 # ---- 13. Admin toolset (Chocolatey packages + RSAT) -------------------------
 if [[ "${AVD_INSTALL_SOFTWARE}" == "true" ]]; then
