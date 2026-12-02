@@ -201,7 +201,7 @@ identity (Key Vault Secrets User). The VM also keeps `webssh`/Guacamole creds in
   control plane (host pool `hp-avd` Pooled multi-session, app group `ag-avd-desktop`,
   workspace `ws-avd`, vnet — reverse-connect, no inbound) + the ephemeral session host
   `avdhost0` (Win11 multi-session, AAD-joined). **Deploy** = ARM-deploy `avd-sessionhost.json`
-  with a fresh registration token (a CustomScript installs/registers the AVD agent).
+  with a fresh registration token (a managed run command installs/registers the AVD agent).
   **Idle auto-stop**: the `scheduler` timer's `run_avd_idle()` deallocates the host after
   `AVD_IDLE_MINUTES` (30) with **no Active** sessions (tag `avdIdleSince`). Portal MI:
   Virtual Machine Contributor + Desktop Virtualization Reader on `rg-avd`, plus the custom role

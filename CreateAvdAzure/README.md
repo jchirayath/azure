@@ -41,7 +41,8 @@ one-time code after a rebuild.
   `./remotehound.sh [host]`.
 - **Portal Deploy** (`../OnDemandPortal`, `shared.avd_deploy()`) reads the same secret and
   passes it as the secureString parameter `rhProvisionCode` of `infra/sessionhost.bicep`;
-  the CustomScript's `protectedSettings` enrols the host right after the AVD agent install.
+  the template's run command `rh-enrol` (same script, protected parameter) enrols the host right
+  after the AVD agent install.
 - **Secret:** `rhProvisionCodeAvd` in **`kv-avd-462731`** (rg-avd). If it is absent, both
   paths skip the step with a message. A failed enrolment only warns; it never fails a deploy.
   To turn the step off: `AVD_RH_ENROL=false ./deploy.sh`, or delete the secret.

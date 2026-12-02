@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.43.8.12551",
-      "templateHash": "12761150631812214855"
+      "templateHash": "12651150776201308514"
     }
   },
   "parameters": {
@@ -70,9 +70,8 @@
     }
   },
   "variables": {
-    "avdInstallPs": "[format('New-Item -ItemType Directory -Force -Path C:\\AVDAgent | Out-Null; Invoke-WebRequest -Uri ''{0}'' -OutFile C:\\AVDAgent\\agent.msi -UseBasicParsing; Invoke-WebRequest -Uri ''{1}'' -OutFile C:\\AVDAgent\\boot.msi -UseBasicParsing; Start-Process msiexec.exe -Wait -ArgumentList ''/i C:\\AVDAgent\\agent.msi /quiet /norestart REGISTRATIONTOKEN={2}''; Start-Process msiexec.exe -Wait -ArgumentList ''/i C:\\AVDAgent\\boot.msi /quiet /norestart''; for ($i = 0; $i -lt 60; $i++) {{ if ((Get-ItemProperty ''HKLM:\\SOFTWARE\\Microsoft\\RDInfraAgent'' -ErrorAction SilentlyContinue).IsRegistered -eq 1) {{ break }}; if ((Get-Service RDAgentBootLoader -ErrorAction SilentlyContinue).Status -eq ''Stopped'') {{ Start-Service RDAgentBootLoader -ErrorAction SilentlyContinue }}; Start-Sleep 5 }}', parameters('agentUrl'), parameters('bootloaderUrl'), parameters('registrationToken'))]",
-    "rhEnrolPs": "[if(empty(parameters('rhProvisionCode')), '', format('; try {{ $env:RH_PROVISION_CODE = ''{0}''; $env:RH_TASKS = ''catalog''; $global:LASTEXITCODE = 0; irm -Headers @{{ ''X-RemoteHound-Code'' = $env:RH_PROVISION_CODE }} ''{1}/e'' -ErrorAction Stop | iex; Write-Output (''RemoteHound enrolment exit '' + $LASTEXITCODE) }} catch {{ Write-Output (''RemoteHound enrolment failed: '' + $_.Exception.Message) }} finally {{ Remove-Item Env:RH_PROVISION_CODE, Env:RH_TASKS -ErrorAction SilentlyContinue }}', parameters('rhProvisionCode'), parameters('rhServerUrl')))]",
-    "avdInstallCmd": "[format('powershell -ExecutionPolicy Unrestricted -NoProfile -Command \"{0}{1}\"', variables('avdInstallPs'), variables('rhEnrolPs'))]"
+    "$fxv#0": "# =============================================================================\n# avd-agent-install.ps1 - runs ON a new AVD session host (as SYSTEM) through the\n# managed run command in infra/sessionhost.bicep (portal Deploy). Installs the AVD\n# agent and boot loader and waits until the host has registered with its pool.\n#\n# The registration token arrives as the PROTECTED run-command parameter\n# RegistrationToken, so Azure keeps it encrypted. It is never printed.\n#\n# Exit status: 0 registered, 1 anything else (the run command then fails the\n# deployment, so a host that cannot serve desktops never looks like a success).\n#\n# Never restart the agent here: a restart in the middle of registering ends in\n# NAME_ALREADY_REGISTERED (see CLAUDE.md gotchas).\n# =============================================================================\nparam(\n    [string]$RegistrationToken = '',\n    [string]$AgentUrl = 'https://go.microsoft.com/fwlink/?linkid=2310011',\n    [string]$BootLoaderUrl = 'https://go.microsoft.com/fwlink/?linkid=2311028'\n)\n$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\nif (-not $RegistrationToken) { Write-Output 'AVD agent: no registration token was passed.'; exit 1 }\n\nfunction Install-Msi([string]$Path, [string]$Extra) {\n    $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList \"/i `\"$Path`\" /quiet /norestart $Extra\"\n    # 3010: installed, reboot needed later.\n    if ($p.ExitCode -notin 0, 3010) { throw \"$(Split-Path $Path -Leaf): msiexec exit $($p.ExitCode)\" }\n    Write-Output \"$(Split-Path $Path -Leaf) installed (exit $($p.ExitCode))\"\n}\n\n$dir = 'C:\\AVDAgent'\n$key = 'HKLM:\\SOFTWARE\\Microsoft\\RDInfraAgent'\ntry {\n    New-Item -ItemType Directory -Force -Path $dir | Out-Null\n    Invoke-WebRequest -Uri $AgentUrl -OutFile \"$dir\\agent.msi\" -UseBasicParsing\n    Invoke-WebRequest -Uri $BootLoaderUrl -OutFile \"$dir\\boot.msi\" -UseBasicParsing\n    Install-Msi \"$dir\\agent.msi\" \"REGISTRATIONTOKEN=$RegistrationToken\"\n    Install-Msi \"$dir\\boot.msi\" ''\n} catch {\n    Write-Output ('AVD agent install failed: ' + $_.Exception.Message)\n    exit 1\n}\n\n$registered = 0\nfor ($i = 0; $i -lt 60; $i++) {   # up to 5 min\n    $registered = [int](Get-ItemProperty $key -ErrorAction SilentlyContinue).IsRegistered\n    if ($registered -eq 1) { break }\n    if ((Get-Service RDAgentBootLoader -ErrorAction SilentlyContinue).Status -eq 'Stopped') {\n        Start-Service RDAgentBootLoader -ErrorAction SilentlyContinue\n    }\n    Start-Sleep 5\n}\nWrite-Output (\"IsRegistered=$registered RDAgentBootLoader=\" + (Get-Service RDAgentBootLoader -ErrorAction SilentlyContinue).Status)\nif ($registered -ne 1) { exit 1 }\nexit 0\n",
+    "$fxv#1": "# =============================================================================\n# remotehound-enrol.ps1 - runs ON the AVD session host (as SYSTEM) through the\n# managed run command that ./remotehound.sh creates. Enrols this host in\n# RemoteHound with a provisioning code (RemoteHound docs/user/provisioning.md).\n#\n# The code arrives as the PROTECTED run-command parameter RhCode (a managed run\n# command passes Windows parameters to the script as named arguments), so Azure\n# keeps it encrypted and never shows it in the run command's view. It is moved\n# into $env:RH_PROVISION_CODE, sent only in the X-RemoteHound-Code header (never\n# in a URL), never printed, and removed when done.\n#\n# Exit status (from the RemoteHound script): 0 connected, 2 enrolled but not\n# online within 60 s (its service keeps retrying), 1 any other failure.\n# =============================================================================\nparam(\n    [string]$RhCode = '',\n    [string]$RhServer = 'https://rh.aspl.net'\n)\n$ErrorActionPreference = 'Stop'\nif (-not $RhCode) { Write-Output 'RemoteHound: no provisioning code was passed; nothing to do.'; exit 1 }\n\n$env:RH_PROVISION_CODE = $RhCode\nRemove-Variable RhCode\n$env:RH_TASKS = 'catalog'   # built-in device tasks; the code's task cap is the ceiling\n$global:LASTEXITCODE = 0\n$rc = 1\ntry {\n    irm -Headers @{ 'X-RemoteHound-Code' = $env:RH_PROVISION_CODE } \"$RhServer/e\" | iex\n    $rc = $LASTEXITCODE\n} catch {\n    Write-Output ('RemoteHound enrolment failed: ' + $_.Exception.Message)\n} finally {\n    Remove-Item Env:RH_PROVISION_CODE, Env:RH_TASKS -ErrorAction SilentlyContinue\n}\nWrite-Output ('RemoteHound enrolment finished: exit {0} (0 connected, 2 enrolled but not online yet, 1 failed).' -f $rc)\nexit $rc\n"
   },
   "resources": [
     {
@@ -162,21 +161,67 @@
     },
     {
       "condition": "[not(equals(parameters('registrationToken'), ''))]",
-      "type": "Microsoft.Compute/virtualMachines/extensions",
+      "type": "Microsoft.Compute/virtualMachines/runCommands",
       "apiVersion": "2023-09-01",
-      "name": "[format('{0}/{1}', parameters('shName'), 'InstallAVDAgent')]",
+      "name": "[format('{0}/{1}', parameters('shName'), 'avd-agent')]",
       "location": "[parameters('location')]",
       "properties": {
-        "publisher": "Microsoft.Compute",
-        "type": "CustomScriptExtension",
-        "typeHandlerVersion": "1.10",
-        "autoUpgradeMinorVersion": true,
-        "protectedSettings": {
-          "commandToExecute": "[variables('avdInstallCmd')]"
-        }
+        "source": {
+          "script": "[variables('$fxv#0')]"
+        },
+        "parameters": [
+          {
+            "name": "AgentUrl",
+            "value": "[parameters('agentUrl')]"
+          },
+          {
+            "name": "BootLoaderUrl",
+            "value": "[parameters('bootloaderUrl')]"
+          }
+        ],
+        "protectedParameters": [
+          {
+            "name": "RegistrationToken",
+            "value": "[parameters('registrationToken')]"
+          }
+        ],
+        "asyncExecution": false,
+        "timeoutInSeconds": 1200,
+        "treatFailureAsDeploymentFailure": true
       },
       "dependsOn": [
         "[resourceId('Microsoft.Compute/virtualMachines/extensions', parameters('shName'), 'AADLoginForWindows')]",
+        "[resourceId('Microsoft.Compute/virtualMachines', parameters('shName'))]"
+      ]
+    },
+    {
+      "condition": "[not(equals(parameters('rhProvisionCode'), ''))]",
+      "type": "Microsoft.Compute/virtualMachines/runCommands",
+      "apiVersion": "2023-09-01",
+      "name": "[format('{0}/{1}', parameters('shName'), 'rh-enrol')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "source": {
+          "script": "[variables('$fxv#1')]"
+        },
+        "parameters": [
+          {
+            "name": "RhServer",
+            "value": "[parameters('rhServerUrl')]"
+          }
+        ],
+        "protectedParameters": [
+          {
+            "name": "RhCode",
+            "value": "[parameters('rhProvisionCode')]"
+          }
+        ],
+        "asyncExecution": false,
+        "timeoutInSeconds": 900,
+        "treatFailureAsDeploymentFailure": false
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Compute/virtualMachines/runCommands', parameters('shName'), 'avd-agent')]",
         "[resourceId('Microsoft.Compute/virtualMachines', parameters('shName'))]"
       ]
     }
