@@ -34,21 +34,18 @@ Every new session host enrols itself in RemoteHound (`https://rh.aspl.net`, grou
 built-in device tasks allowed) with a reusable **provisioning code**, so nobody pastes a
 one-time code after a rebuild.
 
-- **`deploy.sh`** (step 12, after the host is Available) runs `./remotehound.sh <host>`. It
-  reads the code from Key Vault and creates a **managed run command** `rh-enrol` whose
-  **protected parameter** `RhCode` carries the code to `remotehound-enrol.ps1` on the host
-  (runs as SYSTEM). The run command is deleted afterwards. Re-run by hand any time:
-  `./remotehound.sh [host]`.
-- **Portal Deploy** (`../OnDemandPortal`, `shared.avd_deploy()`) reads the same secret and
-  passes it as the secureString parameter `rhProvisionCode` of `infra/sessionhost.bicep`;
-  the template's run command `rh-enrol` (same script, protected parameter) enrols the host right
-  after the AVD agent install.
+- **`deploy.sh` and the portal's Deploy** read the code from Key Vault and pass it to
+  `infra/sessionhost.bicep`. It reaches the host as **custom data**, a file that only SYSTEM and
+  Administrators can read; the run commands `avd-agent` and `rh-enrol` read it and delete it.
+- **`./remotehound.sh [host]`** enrols a host that is already running: the host makes a one-time
+  key, the script encrypts the code to it, and only the encrypted value is sent.
 - **Secret:** `rhProvisionCodeAvd` in **`kv-avd-462731`** (rg-avd). If it is absent, both
   paths skip the step with a message. A failed enrolment only warns; it never fails a deploy.
   To turn the step off: `AVD_RH_ENROL=false ./deploy.sh`, or delete the secret.
 - Needs `jq` on the machine that runs `deploy.sh`. The code is never echoed, never on a
-  command line (`ps`) or in a URL, and never in a plain `az vm run-command invoke` script.
-  On the host it is visible to local administrators only while the enrolment runs.
+  command line (`ps`) or in a URL, and never a run-command parameter or part of a script.
+  On the host only local administrators can see it, and only until the enrolment has run. It stays
+  out of the Windows event logs (hosts built before 2026-12-03 still have it there).
 
 **Create the code** in RemoteHound: **Enroll → Connection type → Provisioning: reusable, for
 build scripts**. Label `AVD session hosts`, group **Lab**, machine type **Windows**,
