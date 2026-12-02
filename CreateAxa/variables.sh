@@ -26,3 +26,8 @@ SCRIPT_PRIVOXY_INSTALL="TRUE"
 SCRIPT_MYSQL_INSTALL="TRUE"
 SCRIPT_LYNIS_INSTALL="TRUE"
 SCRIPT_TAKE_BACKUP="TRUE"
+# Description: RemoteHound enrolment (remotehound-enrol.sh; README "RemoteHound enrolment").
+# Provisioning code in the VM's Key Vault (kv-axa-westus3) as RH_SECRET_NAME; skipped if absent.
+SCRIPT_REMOTEHOUND_ENROL="TRUE"
+RH_SERVER_URL="https://rh.aspl.net"
+RH_SECRET_NAME="rhProvisionCodeAxa"

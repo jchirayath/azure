@@ -23,8 +23,20 @@ param osDiskType string = 'StandardSSD_LRS'
 param registrationToken string = ''
 param agentUrl string = 'https://go.microsoft.com/fwlink/?linkid=2310011'
 param bootloaderUrl string = 'https://go.microsoft.com/fwlink/?linkid=2311028'
+// RemoteHound provisioning code (rhp_…, from Key Vault rhProvisionCodeAvd). When given
+// (portal deploy), the same CustomScript enrols the host in RemoteHound after the AVD
+// agent; empty = no enrolment. It only travels in protectedSettings (encrypted, never
+// shown in the extension's view) and in the X-RemoteHound-Code header, never in a URL.
+// A failed enrolment is printed but never fails the extension or the deployment.
+@secure()
+param rhProvisionCode string = ''
+param rhServerUrl string = 'https://rh.aspl.net'
 
-var avdInstallCmd = 'powershell -ExecutionPolicy Unrestricted -NoProfile -Command "New-Item -ItemType Directory -Force -Path C:\\AVDAgent | Out-Null; Invoke-WebRequest -Uri \'${agentUrl}\' -OutFile C:\\AVDAgent\\agent.msi -UseBasicParsing; Invoke-WebRequest -Uri \'${bootloaderUrl}\' -OutFile C:\\AVDAgent\\boot.msi -UseBasicParsing; Start-Process msiexec.exe -Wait -ArgumentList \'/i C:\\AVDAgent\\agent.msi /quiet /norestart REGISTRATIONTOKEN=${registrationToken}\'; Start-Process msiexec.exe -Wait -ArgumentList \'/i C:\\AVDAgent\\boot.msi /quiet /norestart\'; Start-Sleep 8; Restart-Service RDAgentBootLoader -ErrorAction SilentlyContinue"'
+var avdInstallPs = 'New-Item -ItemType Directory -Force -Path C:\\AVDAgent | Out-Null; Invoke-WebRequest -Uri \'${agentUrl}\' -OutFile C:\\AVDAgent\\agent.msi -UseBasicParsing; Invoke-WebRequest -Uri \'${bootloaderUrl}\' -OutFile C:\\AVDAgent\\boot.msi -UseBasicParsing; Start-Process msiexec.exe -Wait -ArgumentList \'/i C:\\AVDAgent\\agent.msi /quiet /norestart REGISTRATIONTOKEN=${registrationToken}\'; Start-Process msiexec.exe -Wait -ArgumentList \'/i C:\\AVDAgent\\boot.msi /quiet /norestart\'; Start-Sleep 8; Restart-Service RDAgentBootLoader -ErrorAction SilentlyContinue'
+// Same as ../remotehound-enrol.ps1 (RemoteHound docs/user/provisioning.md, Windows form).
+// Single quotes only: the whole script sits inside -Command "…".
+var rhEnrolPs = empty(rhProvisionCode) ? '' : '; try { $env:RH_PROVISION_CODE = \'${rhProvisionCode}\'; $env:RH_TASKS = \'catalog\'; $global:LASTEXITCODE = 0; irm -Headers @{ \'X-RemoteHound-Code\' = $env:RH_PROVISION_CODE } \'${rhServerUrl}/e\' -ErrorAction Stop | iex; Write-Output (\'RemoteHound enrolment exit \' + $LASTEXITCODE) } catch { Write-Output (\'RemoteHound enrolment failed: \' + $_.Exception.Message) } finally { Remove-Item Env:RH_PROVISION_CODE, Env:RH_TASKS -ErrorAction SilentlyContinue }'
+var avdInstallCmd = 'powershell -ExecutionPolicy Unrestricted -NoProfile -Command "${avdInstallPs}${rhEnrolPs}"'
 
 resource nic 'Microsoft.Network/networkInterfaces@2023-09-01' = {
   name: '${shName}-nic'
@@ -87,7 +99,8 @@ resource aadJoin 'Microsoft.Compute/virtualMachines/extensions@2023-09-01' = {
   }
 }
 
-// Install + register the AVD agent during provisioning (only when a token is given).
+// Install + register the AVD agent during provisioning (only when a token is given),
+// then enrol in RemoteHound when rhProvisionCode is given.
 resource avdAgent 'Microsoft.Compute/virtualMachines/extensions@2023-09-01' = if (registrationToken != '') {
   parent: vm
   name: 'InstallAVDAgent'

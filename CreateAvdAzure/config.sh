@@ -54,6 +54,13 @@ ADMIN_SECRET_NAME="${ADMIN_SECRET_NAME:-avdAdminPassword}"
 AVD_CHOCO_PACKAGES="${AVD_CHOCO_PACKAGES:-googlechrome putty sysinternals powershell-core vscode 7zip notepadplusplus winscp wireshark git}"
 AVD_INSTALL_SOFTWARE="${AVD_INSTALL_SOFTWARE:-true}"
 
+# ---- RemoteHound enrolment (remotehound.sh, run by deploy.sh) ----------------
+# Provisioning code in KEY_VAULT_NAME / RH_SECRET_NAME; when the secret is absent
+# the step is skipped with a message. README "RemoteHound enrolment".
+AVD_RH_ENROL="${AVD_RH_ENROL:-true}"
+RH_SERVER_URL="${RH_SERVER_URL:-https://rh.aspl.net}"
+RH_SECRET_NAME="${RH_SECRET_NAME:-rhProvisionCodeAvd}"
+
 # ---- AVD agent (stable "latest" download links used for registration) -------
 AVD_AGENT_URL="${AVD_AGENT_URL:-https://go.microsoft.com/fwlink/?linkid=2310011}"
 AVD_BOOTLOADER_URL="${AVD_BOOTLOADER_URL:-https://go.microsoft.com/fwlink/?linkid=2311028}"

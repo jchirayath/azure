@@ -157,6 +157,29 @@ the image** — tear it down once so the portal manages `rg-axa` cleanly:
 
 After that, the portal is the single way the `axa` VM comes and goes.
 
+## RemoteHound enrolment (AVD Deploy)
+
+An **AVD → Deploy** enrols the new session host in RemoteHound (`https://rh.aspl.net`, group
+Lab, built-in device tasks) without anyone pasting a code. `shared.avd_deploy()` reads the
+provisioning code from **`kv-avd-462731` / `rhProvisionCodeAvd`** (app settings `AVD_KV_NAME`,
+`AVD_RH_SECRET`) with the Function's managed identity, the same way it reads
+`avdAdminPassword`, and passes it as the **secureString** parameter `rhProvisionCode` of
+`api/avd-sessionhost.json`. The CustomScript extension's **`protectedSettings`** then enrol the
+host right after the AVD agent install. The code is never logged or returned to the browser.
+
+- **Secret absent, unreadable or not an `rhp_…` code:** the host deploys without enrolment and
+  the Deploy message says "RemoteHound enrolment skipped". A failed enrolment is printed in the
+  extension output and never fails the deployment.
+- **Permissions:** none to add. The Function identity already has **Key Vault Secrets User at
+  vault scope** on `kv-avd-462731` (granted by `3-provision-portal.sh`; checked 2026-12-01),
+  which covers every secret in that vault, this one included. Run `./3-provision-portal.sh`
+  once to push the new app setting `AVD_RH_SECRET` and the updated template.
+- **Creating, storing, rotating and revoking the code**, and why RemoteHound's Replace does not
+  remove old AVD entries (each host gets a new random name): `../CreateAvdAzure/README.md`
+  "RemoteHound enrolment".
+- `api/avd-sessionhost.json` is compiled from `../CreateAvdAzure/infra/sessionhost.bicep`;
+  change the bicep, recompile and copy, never edit the JSON.
+
 ## Cost
 
 - **Idle (VM down)**: gallery image + snapshot storage (a few $/mo) and the
