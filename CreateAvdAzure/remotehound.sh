@@ -6,7 +6,7 @@
 #   ./remotehound.sh avdh2ad6b0   # a specific host
 #
 # deploy.sh calls this after the host reports Available. A portal Deploy enrols
-# through the bicep CustomScript instead (see README "RemoteHound enrolment").
+# through the bicep's own rh-enrol run command (see README "RemoteHound enrolment").
 #
 # The provisioning code is read from Key Vault ($KEY_VAULT_NAME / $RH_SECRET_NAME)
 # and handed to remotehound-enrol.ps1 as a PROTECTED parameter of a MANAGED run

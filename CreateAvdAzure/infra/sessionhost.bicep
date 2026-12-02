@@ -16,29 +16,20 @@ param imageSku string = 'win11-24h2-avd'
 // Live hosts run Standard SSD (cheaper while deallocated); Premium_LRS for performance.
 @allowed([ 'Standard_LRS', 'StandardSSD_LRS', 'Premium_LRS' ])
 param osDiskType string = 'StandardSSD_LRS'
-// When a registration token is supplied (portal deploy), a CustomScript installs +
-// registers the AVD agent during provisioning — so the host self-registers, no
-// post-deploy run-command needed. (deploy.sh leaves this empty and uses run-command.)
+// When a registration token is supplied (portal deploy), the managed run command below
+// installs + registers the AVD agent during provisioning. (deploy.sh leaves this empty
+// and runs its own run-command afterwards.)
 @secure()
 param registrationToken string = ''
 param agentUrl string = 'https://go.microsoft.com/fwlink/?linkid=2310011'
 param bootloaderUrl string = 'https://go.microsoft.com/fwlink/?linkid=2311028'
 // RemoteHound provisioning code (rhp_…, from Key Vault rhProvisionCodeAvd). When given
-// (portal deploy), the same CustomScript enrols the host in RemoteHound after the AVD
-// agent; empty = no enrolment. It only travels in protectedSettings (encrypted, never
-// shown in the extension's view) and in the X-RemoteHound-Code header, never in a URL.
-// A failed enrolment is printed but never fails the extension or the deployment.
+// (portal deploy), a second run command enrols the host in RemoteHound after the AVD
+// agent; empty = no enrolment. It only travels as a protected parameter (encrypted, never
+// shown in the run command's view) and in the X-RemoteHound-Code header, never in a URL.
 @secure()
 param rhProvisionCode string = ''
 param rhServerUrl string = 'https://rh.aspl.net'
-
-// Waits for the agent to register (up to 5 min) and never restarts it: a restart in the
-// middle of registering ends in NAME_ALREADY_REGISTERED (see ../deploy.sh step 10).
-var avdInstallPs = 'New-Item -ItemType Directory -Force -Path C:\\AVDAgent | Out-Null; Invoke-WebRequest -Uri \'${agentUrl}\' -OutFile C:\\AVDAgent\\agent.msi -UseBasicParsing; Invoke-WebRequest -Uri \'${bootloaderUrl}\' -OutFile C:\\AVDAgent\\boot.msi -UseBasicParsing; Start-Process msiexec.exe -Wait -ArgumentList \'/i C:\\AVDAgent\\agent.msi /quiet /norestart REGISTRATIONTOKEN=${registrationToken}\'; Start-Process msiexec.exe -Wait -ArgumentList \'/i C:\\AVDAgent\\boot.msi /quiet /norestart\'; for ($i = 0; $i -lt 60; $i++) { if ((Get-ItemProperty \'HKLM:\\SOFTWARE\\Microsoft\\RDInfraAgent\' -ErrorAction SilentlyContinue).IsRegistered -eq 1) { break }; if ((Get-Service RDAgentBootLoader -ErrorAction SilentlyContinue).Status -eq \'Stopped\') { Start-Service RDAgentBootLoader -ErrorAction SilentlyContinue }; Start-Sleep 5 }'
-// Same as ../remotehound-enrol.ps1 (RemoteHound docs/user/provisioning.md, Windows form).
-// Single quotes only: the whole script sits inside -Command "…".
-var rhEnrolPs = empty(rhProvisionCode) ? '' : '; try { $env:RH_PROVISION_CODE = \'${rhProvisionCode}\'; $env:RH_TASKS = \'catalog\'; $global:LASTEXITCODE = 0; irm -Headers @{ \'X-RemoteHound-Code\' = $env:RH_PROVISION_CODE } \'${rhServerUrl}/e\' -ErrorAction Stop | iex; Write-Output (\'RemoteHound enrolment exit \' + $LASTEXITCODE) } catch { Write-Output (\'RemoteHound enrolment failed: \' + $_.Exception.Message) } finally { Remove-Item Env:RH_PROVISION_CODE, Env:RH_TASKS -ErrorAction SilentlyContinue }'
-var avdInstallCmd = 'powershell -ExecutionPolicy Unrestricted -NoProfile -Command "${avdInstallPs}${rhEnrolPs}"'
 
 resource nic 'Microsoft.Network/networkInterfaces@2023-09-01' = {
   name: '${shName}-nic'
@@ -101,21 +92,41 @@ resource aadJoin 'Microsoft.Compute/virtualMachines/extensions@2023-09-01' = {
   }
 }
 
-// Install + register the AVD agent during provisioning (only when a token is given),
-// then enrol in RemoteHound when rhProvisionCode is given.
-resource avdAgent 'Microsoft.Compute/virtualMachines/extensions@2023-09-01' = if (registrationToken != '') {
+// Managed run commands, not a CustomScript with an inline -Command: Defender kills that
+// long download-and-run command line (Behavior:Win32/Powessere.I) and the extension still
+// reports success. Scripts travel as files, the token and the code as protected parameters.
+// The deployment FAILS when the host does not register.
+resource avdAgent 'Microsoft.Compute/virtualMachines/runCommands@2023-09-01' = if (registrationToken != '') {
   parent: vm
-  name: 'InstallAVDAgent'
+  name: 'avd-agent'
   location: location
   dependsOn: [ aadJoin ]
   properties: {
-    publisher: 'Microsoft.Compute'
-    type: 'CustomScriptExtension'
-    typeHandlerVersion: '1.10'
-    autoUpgradeMinorVersion: true
-    protectedSettings: {
-      commandToExecute: avdInstallCmd
-    }
+    source: { script: loadTextContent('../avd-agent-install.ps1') }
+    parameters: [
+      { name: 'AgentUrl', value: agentUrl }
+      { name: 'BootLoaderUrl', value: bootloaderUrl }
+    ]
+    protectedParameters: [ { name: 'RegistrationToken', value: registrationToken } ]
+    asyncExecution: false
+    timeoutInSeconds: 1200
+    treatFailureAsDeploymentFailure: true
+  }
+}
+
+// Same script and run command as ../remotehound.sh. A failed enrolment never fails the deployment.
+resource rhEnrol 'Microsoft.Compute/virtualMachines/runCommands@2023-09-01' = if (rhProvisionCode != '') {
+  parent: vm
+  name: 'rh-enrol'
+  location: location
+  dependsOn: [ avdAgent ]
+  properties: {
+    source: { script: loadTextContent('../remotehound-enrol.ps1') }
+    parameters: [ { name: 'RhServer', value: rhServerUrl } ]
+    protectedParameters: [ { name: 'RhCode', value: rhProvisionCode } ]
+    asyncExecution: false
+    timeoutInSeconds: 900
+    treatFailureAsDeploymentFailure: false
   }
 }
 

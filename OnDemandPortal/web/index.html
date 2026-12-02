@@ -393,7 +393,9 @@
         if (!s.configured) { $("avdCard").style.display = "none"; return; }
         const st = (s.state || "unknown").toLowerCase();
         $("avdDot").className = "dot " + st;
-        $("avdState").textContent = s.state || "unknown";
+        const SETUP = { ready: " (ready)", installing: " (setting up, not ready yet)",
+          failed: " (setup failed: Destroy it, then Deploy again)" };
+        $("avdState").textContent = (s.state || "unknown") + (SETUP[s.setup] || "");
         const isDown = st === "down";
         const isRunning = st === "running";
         const isStopped = st === "deallocated" || st === "stopped";

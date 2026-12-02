@@ -14,7 +14,7 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
 - **Agent registration** uses a fresh host-pool **registration token**, applied two ways
   (both proven):
   - `deploy.sh` → installs the AVD Agent + BootLoader via **run-command** after the VM is up.
-  - Portal **Deploy** → the `infra/sessionhost.bicep` **CustomScript** extension installs
+  - Portal **Deploy** → the `infra/sessionhost.bicep` **managed run command** `avd-agent` installs
     them during provisioning (param `registrationToken`), so it's one non-blocking ARM deploy.
 - **Connect**: AVD web client `https://client.wvd.microsoft.com/arm/webclient/index.html`,
   sign in with the assigned AAD user. No inbound RDP port.
@@ -25,7 +25,7 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
 | `config.sh` | names, region, pool type, image, sizes, assigned principal, agent URLs |
 | `deploy.sh` | foundation (RG/network/host pool/app group/workspace/roles) + session host + register + wait Available |
 | `destroy.sh` | unregister + delete session host VM/NIC/disk (`--all` deletes the RG) |
-| `infra/sessionhost.bicep` | VM + AAD-join + (optional) CustomScript agent install + (optional) RemoteHound enrol (`rhProvisionCode`) |
+| `infra/sessionhost.bicep` | VM + AAD-join + (optional) run command `avd-agent` (`avd-agent-install.ps1`) + (optional) RemoteHound enrol (`rhProvisionCode`) |
 | `remotehound.sh` / `remotehound-enrol.ps1` | RemoteHound enrolment: managed run command, code as protected parameter `RhCode` (README "RemoteHound enrolment") |
 
 ## Connect prerequisites (all set by deploy.sh)
@@ -72,7 +72,11 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
   fwlinks `linkid=2310011` (Agent) and `linkid=2311028` (BootLoader) — the "latest" installers,
   no versioned DSC artifact zip. The old cms `RWrxrH` (BootLoader) went 404 by 2026-11-29 and
   a host then never registers (the run-command fails at the download; deploy.sh hides it).
-- **Bicep CustomScript quoting**: single quotes are `\'`, backslashes `\\` (bicep escapes).
+- **Defender kills inline install commands** (`Behavior:Win32/Powessere.I`, seen 2026-12-02 on
+  `avdh2c09f4`): the portal used a CustomScript with one long `powershell -Command "download; install;
+  irm … | iex"`. Defender stopped it after a second and the extension still reported success, so the
+  host never registered. Run scripts as files through managed run commands, with secrets as protected
+  parameters. Do not add Defender exclusions.
 - **AVD metadata region** must support AVD (host pool/app group/workspace) — `westus3` works.
 - **Portal MI can't assign RBAC** (only Contributor) → user login role is granted at RG scope
   by `deploy.sh`/an admin, not by the portal at deploy time.
@@ -94,7 +98,7 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
   shows a stale password. A redeploy uses the vaulted value again.
 - **RemoteHound**: new hosts enrol themselves with the provisioning code `rhProvisionCodeAvd`
   (also in `kv-avd-462731`): `deploy.sh` step 12 → `remotehound.sh` (managed run command,
-  protected parameter, deleted afterwards); portal Deploy → the bicep CustomScript. Absent
+  protected parameter, deleted afterwards); portal Deploy → the bicep run command `rh-enrol`. Absent
   secret → skipped. The code is set to keep only the newest N hosts (RemoteHound 0.5.1), so
   each rebuild deletes the previous offline host's entry; hostname replace never matches
   (new `avdh<hex>` name per deploy). The old host `avdh05f627` was enrolled by hand with a one-time code;

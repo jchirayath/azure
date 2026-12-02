@@ -164,12 +164,12 @@ Lab, built-in device tasks) without anyone pasting a code. `shared.avd_deploy()`
 provisioning code from **`kv-avd-462731` / `rhProvisionCodeAvd`** (app settings `AVD_KV_NAME`,
 `AVD_RH_SECRET`) with the Function's managed identity, the same way it reads
 `avdAdminPassword`, and passes it as the **secureString** parameter `rhProvisionCode` of
-`api/avd-sessionhost.json`. The CustomScript extension's **`protectedSettings`** then enrol the
+`api/avd-sessionhost.json`. The managed run command `rh-enrol` (**protected parameter**) then enrols the
 host right after the AVD agent install. The code is never logged or returned to the browser.
 
 - **Secret absent, unreadable or not an `rhp_…` code:** the host deploys without enrolment and
   the Deploy message says "RemoteHound enrolment skipped". A failed enrolment is printed in the
-  extension output and never fails the deployment.
+  run command's output and never fails the deployment.
 - **Permissions:** none to add. The Function identity already has **Key Vault Secrets User at
   vault scope** on `kv-avd-462731` (granted by `3-provision-portal.sh`; checked 2026-12-01),
   which covers every secret in that vault, this one included. Run `./3-provision-portal.sh`

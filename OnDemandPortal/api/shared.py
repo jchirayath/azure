@@ -290,12 +290,32 @@ def get_avd():
         out["state"] = "running" if power == "running" else power
     except Exception:  # noqa: BLE001
         out["state"] = "down"
+    out["setup"] = _avd_setup(host) if out["state"] == "running" else ""
     # Tools ../CreateAvdAzure/software.sh installed and recorded on the host
     # (tag avdSoftware: package ids + rsat:<n>/<total>; avdSoftwareAt: when).
     sw = _avd_tag(host, "avdSoftware") or ""
     out["software"] = [s for s in sw.split(",") if s]
     out["software_at"] = _avd_tag(host, "avdSoftwareAt") or ""
     return out
+
+
+def _avd_setup(host):
+    """Whether a running host can serve desktops: "ready", "installing", "failed" or "" (unknown).
+    A running VM alone says nothing: the AVD agent may not have registered."""
+    base = f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/{AVD_RG}/providers"
+    try:
+        _, b = _arm("GET", f"{base}/Microsoft.DesktopVirtualization/hostPools/{AVD_HOSTPOOL}/sessionHosts/{host}",
+                    api="2022-09-09")
+        if b.get("properties", {}).get("status") == "Available":
+            return "ready"
+    except Exception:  # noqa: BLE001 — not in the pool (yet)
+        pass
+    try:
+        _, b = _arm("GET", f"{base}/Microsoft.Resources/deployments/avd-host-{host}")
+        state = b.get("properties", {}).get("provisioningState")
+    except Exception:  # noqa: BLE001 — deployment record gone
+        return ""
+    return {"Running": "installing", "Accepted": "installing", "Failed": "failed"}.get(state, "")
 
 
 def start_avd():
@@ -385,7 +405,7 @@ def _avd_token():
 
 def avd_deploy():
     """Deploy a NEW uniquely-named AVD session host (Win11 multi-session, AAD-joined) that
-    self-registers via the bicep CustomScript with a fresh token. Non-blocking; UI polls."""
+    registers through the template's run command with a fresh token. Non-blocking; UI polls."""
     if not (AVD_RG and AVD_HOSTPOOL):
         return {"error": "AVD not configured"}
     if _avd_host():
@@ -403,7 +423,7 @@ def avd_deploy():
         "adminPassword": {"value": pw}, "subnetId": {"value": subnet},
         "registrationToken": {"value": token}}
     if rh_code:
-        # secureString: the CustomScript's protectedSettings enrols the host in
+        # secureString: a protected run-command parameter enrols the host in
         # RemoteHound after the AVD agent (../CreateAvdAzure/infra/sessionhost.bicep).
         params["rhProvisionCode"] = {"value": rh_code}
     _arm("PUT",
