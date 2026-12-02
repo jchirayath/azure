@@ -426,7 +426,12 @@
     async function avdAct(action, label) {
       if (!confirm(label + " the AVD session host?")) return;
       for (const b of ["avdDeploy","avdStart","avdStop","avdDestroy"]) $(b).disabled = true;
-      try { await fetch("/api/avd?action=" + action, { method: "POST", headers: { accept: "application/json" } }); } catch {}
+      try {
+        const r = await fetch("/api/avd?action=" + action, { method: "POST", headers: { accept: "application/json" } });
+        const s = await r.json().catch(() => ({}));
+        if (!r.ok || s.error) alert(label + " failed: " + (s.error || "HTTP " + r.status));
+        else if (s.deleted && s.deleted.sessionHost === "failed") alert(s.message);
+      } catch { /* a long Destroy can outlive the request: the polling below shows the result */ }
       setTimeout(() => { avdRefresh(); avdStartPolling(); }, 2000);
     }
     $("avdDeploy").onclick  = () => avdAct("deploy", "Deploy");

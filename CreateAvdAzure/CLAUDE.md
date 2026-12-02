@@ -41,7 +41,9 @@ months and the machine token expired → `EXPIRED_MACHINE_TOKEN`, host `Unavaila
   `api/avd-sessionhost.json` (compiled from the bicep). `avd_destroy()` unregisters + deletes.
 - **Idle auto-stop**: the `scheduler` timer calls `run_avd_idle()` — deallocates after
   `AVD_IDLE_MINUTES` (30) with no **Active** sessions (tag `avdIdleSince`).
-- MI roles on `rg-avd`: Virtual Machine Contributor + Desktop Virtualization Reader.
+- MI roles on `rg-avd`: Virtual Machine Contributor + Desktop Virtualization Reader; on the host pool
+  only: the custom role **AVD Session Host Registration** (`OnDemandPortal/avd-portal-role.sh`). Without
+  it Deploy fails with a 403 on `hostPools/write` and Destroy leaves the host listed in the pool.
 - App settings: `AVD_RG/AVD_VM_PREFIX/AVD_HOSTPOOL/AVD_WORKSPACE/AVD_VM_SIZE/AVD_ADMIN_USER/AVD_ADMIN_SECRET/AVD_IDLE_MINUTES/AVD_RH_SECRET`.
 - `avd_deploy()` also reads `AVD_RH_SECRET` (`rhProvisionCodeAvd`) from `AVD_KV_NAME` and, when it
   is a valid `rhp_` code, passes it as `rhProvisionCode`; absent → deploys without enrolment.

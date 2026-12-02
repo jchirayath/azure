@@ -9,6 +9,7 @@ No secrets are stored anywhere; DefaultAzureCredential picks up the identity.
 Config comes from App Settings (environment variables) — see 3-provision-portal.sh.
 """
 import json
+import logging
 import os
 import re
 import time
@@ -405,7 +406,6 @@ def avd_deploy():
         # secureString: the CustomScript's protectedSettings enrols the host in
         # RemoteHound after the AVD agent (../CreateAvdAzure/infra/sessionhost.bicep).
         params["rhProvisionCode"] = {"value": rh_code}
-    _arm("PUT", f"/subscriptions/{SUBSCRIPTION_ID}/resourcegroups/{AVD_RG}", {"location": LOCATION})
     _arm("PUT",
          f"/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/{AVD_RG}"
          f"/providers/Microsoft.Resources/deployments/avd-host-{host}",
@@ -428,8 +428,12 @@ def avd_destroy():
     try:
         _arm("DELETE", f"{hp}/sessionHosts/{host}", api="2022-09-09", query={"force": "true"})
         results["sessionHost"] = "unregistered"
-    except Exception:  # noqa: BLE001
-        results["sessionHost"] = "skip"
+    except Exception as e:  # noqa: BLE001 — still delete the VM (it bills), but say so
+        if "-> 404:" in str(e):
+            results["sessionHost"] = "not registered"
+        else:
+            logging.exception("avd: could not unregister %s", host)
+            results["sessionHost"] = "failed"
     for fn, name, key in [
         (cc.virtual_machines.begin_delete, host, "vm"),
         (nc.network_interfaces.begin_delete, f"{host}-nic", "nic"),
@@ -440,7 +444,11 @@ def avd_destroy():
             results[key] = "deleted"
         except Exception as e:  # noqa: BLE001
             results[key] = f"skip ({type(e).__name__})"
-    return {"state": "down", "deleted": results}
+    out = {"state": "down", "deleted": results}
+    if results["sessionHost"] == "failed":
+        out["message"] = (f"{host} is still listed in host pool {AVD_HOSTPOOL}: the portal could not "
+                          "remove it. Remove it there by hand.")
+    return out
 
 
 # ---- Podcast host (always-on; see ../../PodcastHost) -------------------------
