@@ -204,7 +204,8 @@ identity (Key Vault Secrets User). The VM also keeps `webssh`/Guacamole creds in
   with a fresh registration token (a CustomScript installs/registers the AVD agent).
   **Idle auto-stop**: the `scheduler` timer's `run_avd_idle()` deallocates the host after
   `AVD_IDLE_MINUTES` (30) with **no Active** sessions (tag `avdIdleSince`). Portal MI:
-  Virtual Machine Contributor + Desktop Virtualization Reader on `rg-avd`. Connect needs
+  Virtual Machine Contributor + Desktop Virtualization Reader on `rg-avd`, plus the custom role
+  AVD Session Host Registration on the host pool. Connect needs
   Desktop Virtualization User (app group) + Virtual Machine User Login (VM/RG) — granted
   by `CreateAvdAzure/deploy.sh`. The original `rg-avd-quickstart-…` was deleted (its host's
   machine token had expired after months off → `EXPIRED_MACHINE_TOKEN`).

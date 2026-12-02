@@ -82,7 +82,7 @@ PODCAST_FEED="${PODCAST_FEED:-}"
 
 # ---- Azure Virtual Desktop (on-demand stack — see ../CreateAvdAzure) ----------
 # Portal MI gets Virtual Machine Contributor + Desktop Virtualization Reader on AVD_RG
-# (granted in provision). The session host is discovered by AVD_VM_PREFIX (unique name
+# and AVD Session Host Registration on AVD_HOSTPOOL (granted in provision). The session host is discovered by AVD_VM_PREFIX (unique name
 # per deploy), so there is no fixed AVD_VM.
 AVD_RG="${AVD_RG:-rg-avd}"
 AVD_HOSTPOOL="${AVD_HOSTPOOL:-hp-avd}"

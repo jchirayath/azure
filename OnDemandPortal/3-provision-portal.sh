@@ -186,6 +186,10 @@ if [[ -n "${AVD_RG:-}" ]]; then
   az role assignment create --assignee-object-id "$FUNC_MI" --assignee-principal-type ServicePrincipal \
     --role "Desktop Virtualization Reader" --scope "/subscriptions/$SUB_ID/resourceGroups/$AVD_RG" \
     -o none 2>/dev/null || true
+  # Deploy/Destroy also need a registration token and to remove hosts from the pool.
+  if [[ -n "${AVD_HOSTPOOL:-}" ]]; then
+    ./avd-portal-role.sh "$FUNC_MI" "$AVD_RG" "$AVD_HOSTPOOL"
+  fi
 fi
 
 # ---- 5. Deploy the code (zip deploy; remote build installs requirements) -----
