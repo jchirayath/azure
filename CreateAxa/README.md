@@ -50,8 +50,7 @@ you did not expect. To stop builds trying, `az keyvault secret delete` the secre
   revoked one).
 - **First rebuild after this change:** an `axa` entry enrolled earlier with a one-time code is
   never replaced. Delete it in RemoteHound → Devices by hand once.
-- `kv-axa-westus3` belongs to `../CreateAzaAzure`, whose `destroy.sh` refuses to delete the vault
-  while it holds secrets that project does not own. `rhProvisionCodeAxa` is one of them: move it
-  first, or add it to `AXA_OWNED_SECRETS` there if losing it with rg-axa is fine (it is cheap to
-  re-create).
+- `kv-axa-westus3` belongs to `../CreateAzaAzure`; `rhProvisionCodeAxa` is in its
+  `AXA_OWNED_SECRETS`, so it is deleted with rg-axa. Before or after a destroy, revoke the code in
+  RemoteHound (Enroll → Provisioning codes) and create a new one for the next build.
 - Portal deploys of `axa` (`../OnDemandPortal`) clone a golden image and do not run this script.

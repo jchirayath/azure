@@ -29,6 +29,7 @@ AXA_OWNED_SECRETS=(
   mysqlRootPassword guacDbPassword guacAdminPassword grafanaAdminPassword webminPassword
   splunkAdminPassword mailRelayPassword uptimeKumaPassword guacamoleHost guacamoleUser
   guacamolePassword vmToolsClientId vmToolsClientSecret vmToolsCookieSecret
+  rhProvisionCodeAxa  # RemoteHound provisioning code (CreateAxa); revoke it in RemoteHound, re-create on the next build
 )
 if az keyvault show -n "$KEY_VAULT_NAME" >/dev/null 2>&1; then
   names="$(az keyvault secret list --vault-name "$KEY_VAULT_NAME" --query '[].name' -o tsv 2>/dev/null)" \
